@@ -20,6 +20,23 @@ const agent = createAgent({
 });
 ```
 
+### 推理强度
+
+*需要 0.33.0 及以上版本。*
+
+DeepSeek 默认开启思考，强度为 `"high"`。在智能体上设置 `reasoningEffort`
+可指定默认强度，在 `prompt()` 或 `query()` 上设置则只对本次任务生效。
+例如，常规分类可用 `"low"`，需要深入复核时可用 `"max"`。
+
+```ts
+await agent.prompt("对报告进行分类。", { reasoningEffort: "low" });
+await agent.prompt("核对支持该分类的证据。", { reasoningEffort: "max" });
+```
+
+内置客户端向 [DeepSeek 官方 Anthropic 兼容端点](/zh/reference/provider-compatibility/#deepseek)
+发送 `output_config.effort`。DeepSeek 忽略 `budgetTokens`。即使智能体已设置推理强度，
+仍可用 `thinkingConfig: { type: "disabled" }` 关闭思考。
+
 ## Anthropic
 
 直接使用 Anthropic 时可以省略 `baseURL`：

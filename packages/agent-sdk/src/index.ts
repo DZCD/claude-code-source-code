@@ -4108,6 +4108,11 @@ function settle<T>(promise: Promise<T>, onSettled: () => void): Promise<SettledO
   );
 }
 
+type AnthropicOutputConfig = {
+  format?: BetaJSONOutputFormat;
+  effort?: ReasoningEffort;
+};
+
 class AnthropicModelClient implements ModelClient {
   private readonly client: Anthropic;
   private readonly isDeepSeek: boolean;
@@ -4124,6 +4129,11 @@ class AnthropicModelClient implements ModelClient {
     try {
       const thinkingConfig = this.isDeepSeek && needsNonThinkingToolContinuation(request.messages)
         ? { type: "disabled" as const } : request.thinkingConfig;
+      const outputConfig: AnthropicOutputConfig = {};
+      if (request.outputFormat) outputConfig.format = toAnthropicOutputFormat(request.outputFormat);
+      if (this.isDeepSeek && thinkingConfig?.type !== "disabled" && request.reasoningEffort) {
+        outputConfig.effort = request.reasoningEffort;
+      }
       const body = {
         model: request.model,
         ...(request.systemPrompt ? { system: request.systemPrompt } : {}),
@@ -4135,11 +4145,11 @@ class AnthropicModelClient implements ModelClient {
           input_schema: tool.input_schema,
         })) as never,
         ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}),
-        ...(request.outputFormat ? { output_config: { format: toAnthropicOutputFormat(request.outputFormat) } } : {}),
+        ...(outputConfig.format || outputConfig.effort ? { output_config: outputConfig } : {}),
         ...(thinkingConfig
           ? { thinking: toAnthropicThinkingConfig(thinkingConfig, request.maxTokens) }
           : {}),
-        ...(request.reasoningEffort
+        ...(!this.isDeepSeek && request.reasoningEffort
           ? { reasoning_effort: request.reasoningEffort }
           : {}),
       };
@@ -4182,10 +4192,10 @@ class AnthropicModelClient implements ModelClient {
   }
 
   private createAnthropicMessage(
-    body: Record<string, unknown>,
+    body: Record<string, unknown> & { output_config?: AnthropicOutputConfig },
     options: { signal?: AbortSignal; timeout?: number },
   ): Promise<AnthropicMessageResponse | AsyncIterable<Record<string, unknown>>> {
-    if (body.output_config) {
+    if (body.output_config?.format) {
       return this.client.beta.messages.create(
         {
           ...body,

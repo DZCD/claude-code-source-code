@@ -153,13 +153,9 @@ Anthropic-compatible providers (for example DeepSeek's
 `https://api.deepseek.com/anthropic` endpoint) default thinking to on —
 omitting the field would leave it enabled.
 
-On DeepSeek, the on/off switch is the only thinking control that works:
-DeepSeek accepts `budget_tokens` but ignores the value, treats `adaptive` as
-plain enabled thinking, and does not support `reasoning_effort` at all. Its own
-thinking-strength knob is `output_config.effort`, which the SDK does not expose
-yet. See
-[Provider Compatibility](https://docs.claude-code-sdk.com/reference/provider-compatibility/)
-for the full matrix.
+On [DeepSeek's Anthropic-compatible API](#deepseek-anthropic-compatible-api),
+use `reasoningEffort` to adjust thinking intensity. *Requires 0.33.0 or later.*
+DeepSeek treats `adaptive` as `enabled` and ignores `budgetTokens`.
 
 For Kimi K3 through an Anthropic-compatible endpoint or gateway, use
 `reasoningEffort` to send the provider's top-level `reasoning_effort` parameter:
@@ -644,21 +640,37 @@ const tracer = defineContextTracer({
 
 ## DeepSeek Anthropic-compatible API
 
-DeepSeek exposes an Anthropic-compatible endpoint. Configure `baseURL` and use a
-DeepSeek model name:
+Use `https://api.deepseek.com/anthropic` with a DeepSeek model such as
+`deepseek-flash` or `deepseek-v4-pro`.
+
+### Reasoning effort
+
+*Requires 0.33.0 or later.*
+
+Set `reasoningEffort` on the agent to choose a default for all queries.
+Override it on `prompt()` or `query()` for a single task.
 
 ```ts
 const agent = createAgent({
   apiKey: process.env.DEEPSEEK_API_KEY,
   baseURL: "https://api.deepseek.com/anthropic",
   model: "deepseek-flash",
+  reasoningEffort: "low",
+  maxTokens: 4096,
+});
+
+await agent.prompt("Review the conclusion against the evidence.", {
+  reasoningEffort: "max",
 });
 ```
 
-Pass an explicit `deepseek-*` model name — unknown names are silently mapped to
-`deepseek-flash`. For which SDK options DeepSeek actually honors (thinking
-budgets are ignored; `reasoningEffort` does not apply; structured output is not
-supported), see
+The built-in Anthropic client sends `"low"`, `"high"`, or `"max"` as
+`output_config.effort` when the hostname is exactly `api.deepseek.com`.
+Without an explicit effort, DeepSeek defaults to `"high"`. To turn thinking
+off, pass `thinkingConfig: { type: "disabled" }`. The SDK then omits effort.
+DeepSeek ignores `budgetTokens` and `outputFormat`. For structured results
+use `outputSchema`. Other Anthropic-compatible hosts, including custom
+gateways, keep the top-level `reasoning_effort` field. See
 [Provider Compatibility](https://docs.claude-code-sdk.com/reference/provider-compatibility/).
 
 ## Custom Tool
@@ -790,13 +802,16 @@ const agent = createBareAgent({
   baseURL: "https://api.deepseek.com/anthropic",
   model: "deepseek-flash",
   outputSchema: z.object({ result: z.string() }),
-  thinkingConfig: { type: "enabled", budgetTokens: 4096 },
+  reasoningEffort: "low",
   maxTurns: 5,
   // Recovery is enabled by default for outputSchema (since 0.28.0).
 });
 const result = await agent.prompt("Explain why the supplied evidence supports the conclusion.");
 if (result.subtype === "success") console.log(result.structuredResult);
 ```
+
+The example sets `reasoningEffort` for regular DeepSeek Anthropic requests.
+*Requires 0.33.0 or later.*
 
 The recovery request keeps the conversation, including thinking blocks and
 completed tool results, and appends a submission reminder. Only `submit_output`

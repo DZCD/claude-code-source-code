@@ -77,13 +77,16 @@ const agent = createBareAgent({
   baseURL: "https://api.deepseek.com/anthropic",
   model: "deepseek-flash",
   outputSchema: z.object({ result: z.string() }),
-  thinkingConfig: { type: "enabled", budgetTokens: 4096 },
+  reasoningEffort: "low",
   maxTurns: 5,
   // Recovery is enabled by default for outputSchema (since 0.28.0).
 });
 const result = await agent.prompt("Explain why the supplied evidence supports the conclusion.");
 if (result.subtype === "success") console.log(result.structuredResult);
 ```
+
+The example sets `reasoningEffort` for regular DeepSeek Anthropic requests.
+*Requires 0.33.0 or later.*
 
 The recovery request keeps the conversation, including thinking blocks and
 completed tool results, and appends a submission reminder. Only `submit_output`

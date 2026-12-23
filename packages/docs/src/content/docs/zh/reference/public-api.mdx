@@ -103,7 +103,7 @@ const agent = createBareAgent({
 | `maxTokens` | `number` | 单次请求的最大输出 token，包含 thinking。从 0.29.0 起，显式 `baseURL` 为官方 `api.deepseek.com` 且未传该值时默认 393216，其他端点默认 16384；显式值优先。 |
 | `maxTurns` | `number` | agent loop 最大轮次，超过后返回 `error_max_turns`。 |
 | `thinkingConfig` | `ThinkingConfig` | 默认推理配置。可传 `{ type: "adaptive" }`、`{ type: "enabled", budgetTokens }` 或 `{ type: "disabled" }`。`disabled` 会显式发送给 provider（即 `thinking: { "type": "disabled" }`），因为 DeepSeek 等 Anthropic 兼容端点默认开启思考。省略时，SDK 不发送 thinking 配置。各 provider 的实际生效情况见 [Provider 兼容性](../provider-compatibility/)。 |
-| `reasoningEffort` | `ReasoningEffort` | Provider 的默认推理强度。可传 `"low"`、`"high"` 或 `"max"`，请求时序列化为 `reasoning_effort`（Kimi 约定——DeepSeek 忽略，见 [Provider 兼容性](../provider-compatibility/)）。省略时使用 provider 默认值。 |
+| `reasoningEffort` | `ReasoningEffort` | 查询的默认推理强度，可选 `"low"`、`"high"` 或 `"max"`。自 0.33.0 起，SDK 向 DeepSeek 官方 Anthropic 兼容端点发送 `output_config.effort`。Kimi 使用 `reasoning_effort`，Responses 使用 `reasoning.effort`。省略时使用客户端或服务商的默认值。见 [Provider 兼容性](../provider-compatibility/#deepseek)。 |
 | `requestTimeoutMs` | `number` | 单次模型请求的期限（毫秒）。即使 model client 忽略它，SDK 也会兜底执行。不设置则 SDK 不加限制。 |
 | `outputSchema` | `OutputSchema` | 要求 run 以校验过的结构化 payload 收尾。SDK 会注入内置的 `submit_output` 工具；校验通过的提交以 `subtype: "success"` 结束、payload 落在 `SDKResultMessage.structuredResult`；补交关闭或失败后仍未提交则以 `error_missing_output`（`MissingOutputError`）失败。与 `QueryOptions.outputFormat` 不同，它只要求 provider 支持工具调用。 |
 | `submitOutputEndTurn` | `boolean` | 只在设置 `outputSchema` 时有意义；默认 `true`。设为 `false`（需要 0.25.0）后，校验通过的 `submit_output` 不再结束 run：提交被记录（再次提交即修订，以最后一次为准），之后的文本收尾会成功并带最后一次提交的 `structuredResult`；一次都没提交就收尾仍报 `error_missing_output`。 |
@@ -258,6 +258,7 @@ trace session，并显示为该 chain 的子节点。Agent 原来的 session ID 
 | DeepSeek Responses 支持现有 enabled/adaptive 思考开关、原样发送 `max` 力度；两个客户端在非思考工具结果续写时保持关闭思考，直到新的用户输入 | 0.32.0 |
 | Skill 中文名称与描述按词匹配；拉丁字母词保留至少三个字符的原规则 | 0.32.1 |
 | DeepSeek Anthropic 协议续写把空 thinking 块视为思考轮次，保持开启思考 | 0.32.2 |
+| 使用 DeepSeek 官方 Anthropic 兼容端点且开启思考时，SDK 将智能体和查询的 `reasoningEffort` 映射为 `output_config.effort` | 0.33.0 |
 
 已安装版本可从 `node_modules/agent-lattice/package.json` 读取；包没有把它导出为可 import 的路径。
 

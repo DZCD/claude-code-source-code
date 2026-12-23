@@ -20,6 +20,24 @@ const agent = createAgent({
 
 DeepSeek exposes an Anthropic-compatible endpoint, so configure `baseURL` and use a DeepSeek model name.
 
+### Reasoning effort
+
+*Requires 0.33.0 or later.*
+
+DeepSeek enables thinking at `"high"` by default. Set `reasoningEffort` on
+the agent for all requests, or on `prompt()` or `query()` for one task.
+Use `"low"` for routine classification and `"max"` for a more thorough review.
+
+```ts
+await agent.prompt("Classify the report.", { reasoningEffort: "low" });
+await agent.prompt("Check the evidence for that classification.", { reasoningEffort: "max" });
+```
+
+The built-in client sends `output_config.effort` on the [official DeepSeek
+Anthropic endpoint](/reference/provider-compatibility/#deepseek).
+DeepSeek ignores `budgetTokens`. Use `thinkingConfig: { type: "disabled" }`
+to turn thinking off even when the agent has an effort setting.
+
 ## Anthropic
 
 Use Anthropic directly by omitting `baseURL` and passing an Anthropic model name.

@@ -3462,6 +3462,7 @@ describe("agent-sdk", () => {
       await agent.prompt("Think carefully.", { stream: false });
 
       expect(requestBody.reasoning_effort).toBe("max");
+      expect(requestBody.output_config).toBeUndefined();
       expect(requestBody.thinking).toBeUndefined();
     } finally {
       server.stop(true);

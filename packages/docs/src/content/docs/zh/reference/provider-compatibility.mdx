@@ -179,12 +179,18 @@ bun test ./src/__tests__/responsesAnthropicParity.test.ts
 | --- | --- | --- |
 | `thinkingConfig: { type: "disabled" }` | `thinking: { "type": "disabled" }` | 生效，响应中不再出现 thinking 块。 |
 | `thinkingConfig: { type: "enabled", budgetTokens }` | `thinking: { "type": "enabled", "budget_tokens": N }` | 思考会开启，但 DeepSeek **忽略 `budget_tokens`**——实际思考量可能远超预算，不要用它控制延迟。 |
-| `thinkingConfig: { type: "adaptive" }` | `thinking: { "type": "adaptive" }` | 不报错且模型照常思考；DeepSeek 没有文档化 `adaptive` 取值，视同 `enabled`，不做任何保证。 |
-| `reasoningEffort` | 顶层 `reasoning_effort` | 不在 DeepSeek 兼容表内，不生效。`reasoning_effort` 是 Kimi 的约定，见下文。 |
-| `outputFormat` | `output_config.format` | 被忽略。DeepSeek 对 `output_config` 只支持 `effort`，SDK 的结构化输出不适用。 |
+| `thinkingConfig: { type: "adaptive" }` | `thinking: { "type": "adaptive" }` | DeepSeek 按 `enabled` 处理。 |
+| `reasoningEffort` | `output_config.effort` | 支持 `"low"`、`"high"`（默认）和 `"max"`。*需要 0.33.0 及以上版本。* |
+| `outputFormat` | `output_config.format` | DeepSeek 忽略 `format`，只识别 `output_config` 中的 `effort`。需要校验结构化结果时用 `outputSchema`。 |
 
-DeepSeek 自己的思考力度旋钮是 `output_config.effort`，SDK 目前尚未暴露，
-所以在 DeepSeek 上唯一可靠的思考控制就是 `thinkingConfig` 的开/关。
+只有主机名恰好为 `api.deepseek.com` 时，内置 Anthropic 客户端才将
+`reasoningEffort` 映射为 `output_config.effort`。其他主机（包括自定义网关）
+仍使用顶层 `reasoning_effort`。0.33.0 之前，SDK 给 DeepSeek 也发送这个顶层字段，
+DeepSeek 会忽略它。
+
+查询级设置覆盖智能体的默认强度。两处都省略时，DeepSeek 使用
+[默认推理强度](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)。
+关闭思考时，SDK 省略推理强度，强制补交和非思考工具调用后的续写也遵循此规则。
 
 其他值得知道的 DeepSeek 差异：
 
@@ -205,7 +211,7 @@ DeepSeek 自己的思考力度旋钮是 `output_config.effort`，SDK 目前尚�
 
 ## Kimi
 
-Kimi K3 经 Anthropic 兼容端点/网关使用时，约定正好相反：它接受 SDK 从
+Kimi K3 通过 Anthropic 兼容端点或网关使用时，接受 SDK 从
 `reasoningEffort` 发出的顶层 `reasoning_effort` 参数（`"low"`、`"high"`、
 `"max"`），而不接受 `thinkingConfig`。省略 `reasoningEffort` 时 SDK 不发送
 该字段，应用 provider 默认值（Kimi K3 为 `"max"`）。

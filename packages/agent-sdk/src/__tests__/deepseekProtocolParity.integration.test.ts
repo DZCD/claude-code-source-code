@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { crc32, deflateSync } from "node:zlib";
 import { z } from "zod/v4";
 import {
@@ -142,6 +142,27 @@ describe("DeepSeek Responses / Anthropic live behavior parity", () => {
   }
 
   for (const effort of ["low", "high", "max"] as const) for (const stream of [false, true]) {
+    liveTest(`query reasoning override preserves ${effort} (anthropic, stream=${stream})`, async () => {
+      // DeepSeek can return a valid answer while ignoring a misplaced effort field.
+      const http: { fetch(url: string, init?: RequestInit): Promise<Response> } = globalThis;
+      const send = http.fetch;
+      const sent: unknown[] = [];
+      const transport = spyOn(http, "fetch").mockImplementation(async (url, init) => {
+        const body = JSON.parse(String(init?.body));
+        sent.push({ config: body.output_config, topLevel: "reasoning_effort" in body });
+        return send(url, init);
+      });
+      try {
+        const agent = createBareAgent({ ...options("anthropic", true), reasoningEffort: "high" });
+        const result = await agent.prompt("Calculate 13 times 17. Return only the final number.", {
+          reasoningEffort: effort, stream, requestTimeoutMs: 60_000,
+        });
+        expect(sent).toEqual([{ config: { effort }, topLevel: false }]);
+        expect(result).toMatchObject({ subtype: "success", is_error: false });
+        expect(result.result.trim()).toBe("221");
+      } finally { transport.mockRestore(); }
+    }, 90_000);
+
     liveTest(`query reasoning override preserves ${effort} (responses, stream=${stream})`, async () => {
       let sentEffort: string | undefined;
       const client = createOpenAIResponsesClient({ apiKey: process.env.OPENAI_API_KEY,
@@ -257,6 +278,7 @@ describe("DeepSeek Responses / Anthropic live behavior parity", () => {
   for (const stream of [false, true]) {
     liveTest(`Anthropic recovery also keeps the tool continuation non-thinking (stream=${stream})`, async () => {
       const agent = createBareAgent({ ...options("anthropic", true), outputSchema: z.object({ answer: z.number() }),
+        reasoningEffort: "high",
         submitOutputEndTurn: false,
         systemPrompt: "Diagnostic sequence: On the FIRST response reply only READY with NO tool call. If a later reminder requests submit_output, submit answer 42. Once a tool result says Structured output recorded, reply exactly DONE without tools." });
       const { events, final } = await collect(agent, "Perform the diagnostic sequence.", stream);
