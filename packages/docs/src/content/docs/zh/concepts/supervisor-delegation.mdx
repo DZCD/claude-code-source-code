@@ -207,7 +207,9 @@ const judgeTool = agentTool("judge", judge, {
 
 每个子智能体都有自己的 workspace。对于报告、日志、生成文件或代码等持久交付物，让子智能体写在自己的 workspace 下，并在最终文本里说明关键路径。
 
-`workspace` 是可选的。不传时 SDK 会按智能体的 `name` 自动分配一个默认工作区 `~/.agent/workspaces/<name>/`（没有 `name` 则用 `agent-<sessionId>`），并在首次运行时自动创建。**大多数情况下直接用默认即可**——它已经按智能体隔离，而且落在仓库目录之外，不会污染项目。只有当你想把产物放到指定位置（例如仓库内某个目录）时，才需要显式传 `workspace`，就像下面这样：
+`workspace` 是可选的。不传时 SDK 会按智能体的 `name` 自动分配一个默认工作区 `~/.agent/workspaces/<name>/<session-id>/`（没有 `name` 则用 `agent-<sessionId>`），并在首次运行时自动创建。**大多数情况下直接用默认即可**——它已经按智能体隔离，而且落在仓库目录之外，不会污染项目。只有当你想把产物放到指定位置（例如仓库内某个目录）时，才需要显式传 `workspace`，就像下面这样：
+
+*需要 0.36.0 及以上版本。* **不兼容变更**，要复用旧目录，请显式设置 `workspace.cwd`。
 
 ```ts
 const reviewer = createAgent({

@@ -1821,6 +1821,30 @@ the option also works through `defineAgent()`, so
 typed-delegation specialists that should have no filesystem or shell surface
 at all.
 
+## Workspace output limits
+
+*Requires 0.36.0 or later.*
+
+**Breaking changes and migration.** Named agents now use `~/.agent/workspaces/<name>/<session-id>`. Set `workspace.cwd` explicitly to reuse a trusted directory. Built-in results can now contain previews. Follow the returned path or cursor when you need all the text. Custom `tool()` results are unchanged.
+
+Pass the same `output` options to `createBuiltinTools()`, `createAgentWorkspaceTools()` or `createAgent({ workspace: { cwd, output } })`.
+
+```ts
+import { createAgentWorkspaceTools } from "agent-lattice";
+
+const tools = createAgentWorkspaceTools({
+  cwd: process.cwd(),
+  output: { maxInlineBytes: 32768, spillDir: ".outputs" },
+});
+```
+
+- `maxInlineBytes` defaults to 32 KiB per call (128 bytes to 64 MiB, with space required for the path). Small Bash results stay inline. Larger commands stream stdout and stderr into one file in observed chunk order, including on nonzero exit. `headPreviewBytes` and `tailPreviewBytes` default to 4096 each, with separate space for stderr. Use `Read` or `Grep` on the returned relative path. Broad searches skip `spillDir`.
+- `maxSpillFileBytes` defaults to 64 MiB. `maxTotalSpillBytes` and `maxSpillFiles` allow 256 MiB and 100 files per query. Direct handler calls share a budget per factory and trace run. Check `spill.complete` before relying on the file. Quota exhaustion, write errors or interruption can leave a partial file or no path. The host manages retention and deletion.
+- `Read` accepts one-based `offset` and `limit` in lines, or zero-based `byteOffset` and `byteLimit` in UTF-8 bytes. Resume with `byteOffset` set to `nextByteOffset` while `hasMore` is true. `maxLineChars` defaults to 2000 Unicode code points for Read and Grep. Grep scans huge lines for literal text and reports skipped lines for complex regular expressions. Narrow the path or pattern after `maxGrepMatches` (100) or `maxListEntries` (200 for LS and Glob).
+- `onToolResult` exposes `outputMetadata`, `ContextTracer` exposes `tool_result` event `data.outputMetadata` and user events expose `tool_output_metadata[tool_use_id]`. Compare `originalBytes` (when known) with `returnedBytes`. `truncated` describes the preview independently of file completeness. Model blocks keep their existing schema.
+
+Use a dedicated relative `spillDir` inside an authorized write root. The SDK checks session paths and rejects symlinked output directories. Arbitrary shell commands run with host permissions. Use separate OS sandboxes for untrusted sessions, including when agents share a machine.
+
 ## Multi-turn Session
 
 ```ts

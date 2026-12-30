@@ -207,7 +207,9 @@ The parent's arguments are parsed against `inputSchema` before anything runs; in
 
 Each child agent has its own workspace. Ask child agents to write durable reports, logs, generated files, or code under their workspace and mention important paths in their final text.
 
-`workspace` is optional. When omitted, the SDK assigns a default workspace keyed by the agent's `name` at `~/.agent/workspaces/<name>/` (`agent-<sessionId>` if there's no `name`) and creates it on first run. **The default is fine for most cases** — it's already isolated per agent and lives outside your repo, so it won't clutter the project. Pass `workspace` explicitly only when you want artifacts in a specific location (e.g. a directory inside the repo), as below:
+`workspace` is optional. When omitted, the SDK assigns a default workspace keyed by the agent's `name` at `~/.agent/workspaces/<name>/<session-id>/` (`agent-<sessionId>` if there's no `name`) and creates it on first run. **The default is fine for most cases** — it's already isolated per agent and lives outside your repo, so it won't clutter the project. Pass `workspace` explicitly only when you want artifacts in a specific location (e.g. a directory inside the repo), as below:
+
+*Requires 0.36.0 or later.* **Breaking change** – set `workspace.cwd` explicitly to reuse the old directory.
 
 ```ts
 const reviewer = createAgent({

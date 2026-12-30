@@ -56,3 +56,9 @@ const hooks = createCompositeAgentHooks([redactionHooks, truncationHooks, auditH
 ```
 
 按数组顺序串联，后一个 hook 收到前一个的输出，因此脱敏、截断、审计可以各写各的再拼起来。数组里的 `undefined` 和 `null` 会被跳过，便于条件式组合。
+
+## 工作区工具结果
+
+*需要 0.36.0 及以上版本。*
+
+`onToolResult(ctx) → ctx.outputMetadata` 提供可选的 `ToolOutputMetadata`。用 `returnedBytes` 查看返回量，用 `spill.complete` 判断落盘文件是否完整。

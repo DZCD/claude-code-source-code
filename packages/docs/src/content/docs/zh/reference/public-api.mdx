@@ -37,8 +37,8 @@ description: SDK 暴露的稳定入口和核心类型。
 | `createTeamRunner(options)` | 高级 runtime，用于手动运行带 mailbox AgentLike 委托工具的 root `AgentLike`。它接收 `maxConcurrentWorkItems`，同时保留成员失败隔离和全局中止清理。 |
 | `createMemoryMailbox()` | 创建默认内存 mailbox adapter。 |
 | `createSQLiteMailbox(options)` | 基于 SQLite-like database 创建持久化 mailbox adapter。 |
-| `createBuiltinTools(options)` | 创建内置文件与 Shell 工具，用于手动组装工具列表。 |
-| `createAgentWorkspaceTools(options)` | 创建可选的 agent 文件与 Shell workspace 工具。 |
+| `createBuiltinTools(options)` | 创建内置文件与 Shell 工具，用于手动组装工具列表。 工作区输出限制或元数据见 `ToolOutputMetadata` 与 `WorkspaceOutputOptions`（0.36.0）。 |
+| `createAgentWorkspaceTools(options)` | 创建可选的 agent 文件与 Shell workspace 工具。 工作区输出限制或元数据见 `ToolOutputMetadata` 与 `WorkspaceOutputOptions`（0.36.0）。 |
 
 ## Agent
 
@@ -122,7 +122,7 @@ const agent = createBareAgent({
 | `autoCompact` | `boolean \| AutoCompactOptions` | 超过 token 阈值后把较早历史替换为模型写出的摘要。默认关闭；传 `true` 使用默认配置。 |
 | `toolConcurrency` | `ToolConcurrencyOptions` | 工具调用调度。默认是 `{ mode: "safe", maxConcurrency: 10 }`；未声明安全规则的工具保持顺序执行。 |
 | `skills` | `SkillDefinition[]` | 每次 query 按需选择的可复用指令包。 |
-| `workspace` | `string \| false \| { cwd: string; allowedDirectories?: string[]; bashTimeoutMs?: number }` | 可选的私有 workspace 覆盖配置。传了 `name` 时默认是 `~/.agent/workspaces/<name>`，否则是 `~/.agent/workspaces/agent-<session-id>`。传 `false`（需要 0.23.0）则完全关闭内建工作区——不装内建文件/Shell 工具，不加 workspace 提示段落——等价于 `createBareAgent()`，且对 `defineAgent()` 同样生效。 |
+| `workspace` | `string \| false \| { cwd: string; allowedDirectories?: string[]; bashTimeoutMs?: number; output?: WorkspaceOutputOptions }` | 可选的私有 workspace 覆盖配置。传了 `name` 时默认是 `~/.agent/workspaces/<name>/<session-id>`，否则是 `~/.agent/workspaces/agent-<session-id>`。传 `false`（需要 0.23.0）则完全关闭内建工作区——不装内建文件/Shell 工具，不加 workspace 提示段落——等价于 `createBareAgent()`，且对 `defineAgent()` 同样生效。 |
 | `permission` | `function` | 可允许或拒绝工具执行的权限回调。 |
 | `modelClient` | `ModelClient` | 用于测试或替换 provider 的自定义模型客户端。 |
 | `tracer` | `ContextTracer` | 可选的 agent 上下文事件 trace sink。 |
@@ -271,6 +271,7 @@ trace session，并显示为该 chain 的子节点。Agent 原来的 session ID 
 | `Agent.steer(text)`、`Team.steer(text)`、`TeamRunner.steer(text)` 与 `SteeringReceipt` | 0.34.0 |
 | `model_request.data.toolDefinitions`、`timeoutMs` 与 `user_message.data.steering` | 0.34.0 |
 | `contextInputTokens`、跨查询压缩、通用摘要、`QueryOptions.compact`、压缩追踪与保留策略 | 0.35.0 |
+| 工作区输出预算、自动落盘、按字节续读、结果元数据与按会话分目录。**不兼容变更**，请按游标或落盘路径续读，复用旧目录时设置 `workspace.cwd`。 | 0.36.0 |
 
 已安装版本可从 `node_modules/agent-lattice/package.json` 读取；包没有把它导出为可 import 的路径。
 
@@ -286,8 +287,11 @@ trace session，并显示为该 chain 的子节点。Agent 原来的 session ID 
 | `AgentToolTarget` | `agentTool()` 和 `delegateTool()` 接受的联合类型：存活的 `AgentLike` 会话或 `AgentSpec` 模板。 |
 | `AgentOptions` | Agent 构造参数。 |
 | `BareAgentOptions` | `createBareAgent()` 的构造参数，相当于去掉 `workspace` 的 `AgentOptions`。 |
-| `AgentWorkspaceOptions` | `AgentOptions.workspace` 接收的字符串路径或 workspace 配置对象，用于覆盖默认 workspace。 |
-| `AgentWorkspaceToolsOptions` | `createBuiltinTools()` 和 `createAgentWorkspaceTools()` 接收的 `cwd`、写入根目录和 Shell 超时配置。 |
+| `WorkspaceOutputOptions` | 单次输出、预览和每次查询的落盘配额 (0.36.0) |
+| `ToolOutputMetadata` | 供宿主读取的字节数、截断、游标、退出与落盘状态 (0.36.0) |
+| `SpillInfo` | 可选路径、已保存字节数、完整性和未完整保存的原因 (0.36.0) |
+| `AgentWorkspaceOptions` | `AgentOptions.workspace` 接收的字符串路径或 workspace 配置对象，用于覆盖默认 workspace。 工作区输出限制或元数据见 `ToolOutputMetadata` 与 `WorkspaceOutputOptions`（0.36.0）。 |
+| `AgentWorkspaceToolsOptions` | `createBuiltinTools()` 和 `createAgentWorkspaceTools()` 接收的 `cwd`、写入根目录和 Shell 超时配置。 工作区输出限制或元数据见 `ToolOutputMetadata` 与 `WorkspaceOutputOptions`（0.36.0）。 |
 | `QueryOptions` | 每次 query 的 streaming、取消、runtime 和 tracing 配置。 |
 | `OutputFormat` | `QueryOptions.outputFormat` 接收的结构化输出格式：`"json"` 或 `{ type: "json_schema", schema }`。 |
 | `ModelRequest` | 传给自定义模型客户端的请求；补交时设置 `toolChoice: { type: "tool", name: "submit_output" }` 并关闭 thinking（需要 0.27.0）。 |
@@ -324,7 +328,7 @@ trace session，并显示为该 chain 的子节点。Agent 原来的 session ID 
 | `AutoCompactOptions` | 压缩配置：`thresholdTokens`（100000）、`keepRecentMessages`（6）、`prompt`、`model`、`maxTokens`。  0.35.0 新增 `contextWindowTokens`, `keepRecentTurns`, `targetTokens`. |
 | `SDKSystemCompactionMessage` | `subtype: "compaction"` 的 `system` 消息，历史被摘要时输出，包含消息条数和摘要自身的用量。 |
 | `AgentHooks` | `AgentOptions.hooks` 接收的生命周期回调：`onToolResult` 和 `onModelRequest`。hook 抛错会直接从 `query()` 抛出。 |
-| `ToolResultHookContext` | `onToolResult` 的入参：工具名、原始输入、结果块，以及调用失败时的 error。 |
+| `ToolResultHookContext` | `onToolResult` 的入参：工具名、原始输入、结果块，以及调用失败时的 error。 工作区输出限制或元数据见 `ToolOutputMetadata` 与 `WorkspaceOutputOptions`（0.36.0）。 |
 | `ModelRequestHookContext` | `onModelRequest` 的入参：即将发出的 messages 和 system prompt，以及轮次编号。 |
 | `ModelRequestHookResult` | 单次请求的替换 `messages` 和/或 `systemPrompt`；不影响存储的历史。 |
 | `ToolBatchPolicy` | 在执行前检查完整工具批次的可选 Agent 策略。 |

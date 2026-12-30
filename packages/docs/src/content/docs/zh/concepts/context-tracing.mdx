@@ -388,3 +388,9 @@ const tracer = createJsonlContextTracer({
   },
 });
 ```
+
+## 工作区工具结果
+
+*需要 0.36.0 及以上版本。*
+
+`tool_result.data.outputMetadata` 提供可选的 `ToolOutputMetadata`。用 `returnedBytes` 查看返回量，用 `spill.complete` 判断落盘文件是否完整。

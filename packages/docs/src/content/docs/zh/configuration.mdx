@@ -132,7 +132,9 @@ const backendAgent = createAgent({
 
 每个 agent 默认都有自己的私有 workspace，用于存储持久化文件、代码、报告、日志和测试证据。workspace 属于这个 agent，不属于 `Team` 或 `teamMember()` 定义。
 
-默认路径是 `~/.agent/workspaces/<agent-name>`。如果 agent 没有 `name`，则使用 `~/.agent/workspaces/agent-<session-id>`。
+默认路径是 `~/.agent/workspaces/<agent-name>/<session-id>`。如果 agent 没有 `name`，则使用 `~/.agent/workspaces/agent-<session-id>`。
+
+*需要 0.36.0 及以上版本。* **不兼容变更**，要复用旧目录，请显式设置 `workspace.cwd`。
 
 ```ts
 const backendAgent = createAgent({

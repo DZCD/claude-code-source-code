@@ -3,7 +3,7 @@ title: 内置工具
 description: Agent workspace 工具和手动 workspace 工具构造。
 ---
 
-`createAgent()` 默认会给每个 agent 配备私有 workspace 工具。如果没有传入 `workspace`，传了 `name` 时文件存储在 `~/.agent/workspaces/<name>`，否则存储在 `~/.agent/workspaces/agent-<session-id>`。
+`createAgent()` 默认会给每个 agent 配备私有 workspace 工具。如果没有传入 `workspace`，传了 `name` 时文件存储在 `~/.agent/workspaces/<name>/<session-id>`，否则存储在 `~/.agent/workspaces/agent-<session-id>`。
 
 只有需要覆盖默认位置时，才传入 `workspace`：
 
@@ -71,3 +71,27 @@ permission: async request => {
 ```
 
 `allowedDirectories` 会限制 `Write`、`Edit` 和明显 Shell 写入的写入根目录。只读工具仍可检查宿主进程有权限读取的任意路径。这些检查不能替代宿主应用自己的权限策略。
+
+## 工作区工具输出上限
+
+*需要 0.36.0 及以上版本。*
+
+**不兼容变更与迁移。** 有名称的智能体默认使用 `~/.agent/workspaces/<name>/<session-id>`。要复用受信任的旧目录，请显式指定 `workspace.cwd`。内置工具可能只返回预览，读取全文时请按返回的路径或游标继续读取。自定义 `tool()` 的结果保持原样。
+
+`createBuiltinTools()`、`createAgentWorkspaceTools()` 和 `createAgent({ workspace: { cwd, output } })` 使用相同的 `output` 配置。
+
+```ts
+import { createAgentWorkspaceTools } from "agent-lattice";
+
+const tools = createAgentWorkspaceTools({
+  cwd: process.cwd(),
+  output: { maxInlineBytes: 32768, spillDir: ".outputs" },
+});
+```
+
+- `maxInlineBytes` 默认每次 32 KiB，可设为 128 字节至 64 MiB，需留足路径空间。Bash 小输出直接返回，大输出按收到数据块的顺序将标准输出和错误输出写入同一文件，非零退出时同样处理。`headPreviewBytes` 和 `tailPreviewBytes` 各默认 4096 字节，错误输出另留尾部空间。把返回的相对路径交给 `Read` 或 `Grep`。全局搜索默认跳过 `spillDir`。
+- `maxSpillFileBytes` 默认 64 MiB。每次查询的 `maxTotalSpillBytes` 默认 256 MiB，`maxSpillFiles` 默认 100 个。直接调用工具时，同一工厂、同一次 trace 运行共享配额。使用文件前检查 `spill.complete`。配额耗尽、写入失败或中断时，可能只保存部分内容或没有文件。宿主负责保留和清理。
+- `Read` 支持从 1 开始按行传 `offset` 和 `limit`，或从 0 开始按 UTF-8 字节传 `byteOffset` 和 `byteLimit`。当 `hasMore` 为真时，下一次将 `byteOffset` 设为 `nextByteOffset`。Read 和 Grep 的 `maxLineChars` 默认每行 2000 个 Unicode 码点。Grep 在超长行中搜索字面文本，复杂正则跳过超长行时会提示。达到 `maxGrepMatches`（默认 100）或 LS、Glob 的 `maxListEntries`（默认 200）后，请缩小检索范围。
+- `onToolResult` 提供 `outputMetadata`，`ContextTracer` 的 `tool_result` 事件提供 `data.outputMetadata`，用户事件提供 `tool_output_metadata[tool_use_id]`。可比较已知的 `originalBytes` 和实际返回的 `returnedBytes`。`truncated` 表示预览是否截断，文件完整性另看 `spill.complete`。模型消息结构保持不变。
+
+`spillDir` 必须是授权写入范围内的专用相对目录。SDK 检查会话路径并拒绝符号链接目录。任意 Shell 命令继承宿主权限，互不信任的会话需要独立的操作系统沙箱。

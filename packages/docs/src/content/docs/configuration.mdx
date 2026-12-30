@@ -136,7 +136,9 @@ const backendAgent = createAgent({
 
 Every agent gets a private workspace for durable files, code, reports, logs, and test evidence. The workspace belongs to that agent, not to a `Team` or `teamMember()` definition.
 
-By default, the SDK stores agent work under `~/.agent/workspaces/<agent-name>`. If the agent has no `name`, it uses `~/.agent/workspaces/agent-<session-id>`.
+By default, the SDK stores agent work under `~/.agent/workspaces/<agent-name>/<session-id>`. If the agent has no `name`, it uses `~/.agent/workspaces/agent-<session-id>`.
+
+*Requires 0.36.0 or later.* **Breaking change** – set `workspace.cwd` explicitly to reuse the old directory.
 
 ```ts
 const backendAgent = createAgent({

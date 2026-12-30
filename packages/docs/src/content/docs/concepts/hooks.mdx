@@ -56,3 +56,9 @@ const hooks = createCompositeAgentHooks([redactionHooks, truncationHooks, auditH
 ```
 
 Hooks are chained in array order, and each one receives the previous one's output, so separate concerns can be written independently and combined. `undefined` and `null` entries are skipped, which makes conditional composition straightforward.
+
+## Workspace tool results
+
+*Requires 0.36.0 or later.*
+
+`onToolResult(ctx) → ctx.outputMetadata` provides optional `ToolOutputMetadata`. Check `returnedBytes` for the preview size and `spill.complete` for file completeness.

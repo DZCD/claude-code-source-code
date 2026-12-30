@@ -36,9 +36,12 @@ import type {
   LangfuseSpanAttributes,
   LangfuseTool,
 } from "@langfuse/tracing";
-import { execFile } from "node:child_process";
+import { createOutputPolicy, workspaceRunTrace, type WorkspaceOutputOptions, type ToolOutputMetadata } from "./workspaceOutput.js";
+import { grepWindow, listWindow, readWindow } from "./workspaceFiles.js";
+import { runWorkspaceShell, WorkspaceCommandError } from "./workspaceShell.js";
+export type { WorkspaceOutputOptions, ToolOutputMetadata, SpillInfo } from "./workspaceOutput.js";
 import { mkdirSync } from "node:fs";
-import { appendFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import {
   dirname,
@@ -76,6 +79,7 @@ export type ToolResultBlock = {
 };
 
 type ToolExecutionOutcome = {
+  outputMetadata?: ToolOutputMetadata;
   block: ToolResultBlock;
   error?: Error;
   endTurn?: boolean;
@@ -424,6 +428,7 @@ export interface ModelClient {
 }
 
 export type ToolResult = {
+  outputMetadata?: ToolOutputMetadata;
   content: string | ContentBlock[];
   /** End the run after this tool batch: finish with subtype "success" instead of calling the model again. */
   endTurn?: boolean;
@@ -477,6 +482,7 @@ export type ToolExecutionContext<TContext = unknown> = {
 };
 
 export type ToolResultHookContext<TContext = unknown> = {
+  outputMetadata?: ToolOutputMetadata;
   toolName: string;
   toolUseId: string;
   /** Raw input as the model sent it, before the tool schema parsed it. */
@@ -894,6 +900,7 @@ export type AgentWorkspaceOptions =
       cwd: string;
       allowedDirectories?: string[];
       bashTimeoutMs?: number;
+      output?: WorkspaceOutputOptions;
     };
 
 export type AgentOptions<TContext = unknown> = {
@@ -982,6 +989,7 @@ type InternalAgentOptions<TContext = unknown> = AgentOptions<TContext> & {
 };
 
 export type AgentWorkspaceToolsOptions = {
+  output?: WorkspaceOutputOptions;
   cwd?: string;
   allowedDirectories?: string[];
   bashTimeoutMs?: number;
@@ -1071,6 +1079,8 @@ export type SDKAssistantMessage = {
  * Omit it with `QueryOptions.includeToolUseResult: false`.
  */
 export type SDKUserMessage = {
+  /** Host-only workspace output data keyed by tool_use_id. */
+  tool_output_metadata?: Record<string, ToolOutputMetadata>;
   type: "user";
   message: ModelMessage;
   session_id: string;
@@ -1733,7 +1743,9 @@ function normalizeAgentWorkspaceOptions<TContext>(options: AgentOptions<TContext
   const workspace = options.workspace;
   if (!workspace) {
     const name = options.name?.trim() ? options.name : `agent-${sessionId}`;
-    const cwd = join(DEFAULT_AGENT_WORKSPACE_ROOT, sanitizeWorkspaceSegment(name));
+    const cwd = options.name?.trim()
+      ? join(DEFAULT_AGENT_WORKSPACE_ROOT, sanitizeWorkspaceSegment(name), sessionId)
+      : join(DEFAULT_AGENT_WORKSPACE_ROOT, name);
     return {
       cwd,
       toolsOptions: { cwd },
@@ -1753,6 +1765,7 @@ function normalizeAgentWorkspaceOptions<TContext>(options: AgentOptions<TContext
       cwd,
       ...(workspace.allowedDirectories ? { allowedDirectories: workspace.allowedDirectories } : {}),
       ...(workspace.bashTimeoutMs ? { bashTimeoutMs: workspace.bashTimeoutMs } : {}),
+      ...(workspace.output ? { output: workspace.output } : {}),
     },
   };
 }
@@ -2586,27 +2599,22 @@ export function createTeamRunner(options: TeamRunnerOptions): TeamRunner {
 export function createAgentWorkspaceTools(options: AgentWorkspaceToolsOptions = {}): Array<ToolDefinition<any, any>> {
   const roots = normalizeAllowedDirectories(options);
   const cwd = roots.cwd;
+  const policy = createOutputPolicy(cwd, options.output);
+  const inspect = async (path: string, ctx: ToolExecutionContext) =>
+    policy.inspect(resolveToolPath(path, cwd), ctx);
 
   return [
     tool(
       "Read",
-      "Read a file. Supports optional 1-based line offset and limit.",
+      "Read UTF-8 text. Use 1-based offset/limit for lines or 0-based byteOffset/byteLimit for bytes. Continue clipped lines at nextByteOffset.",
       z.object({
         file_path: z.string(),
         offset: z.number().int().positive().optional(),
         limit: z.number().int().positive().optional(),
+        byteOffset: z.number().int().nonnegative().optional(),
+        byteLimit: z.number().int().positive().optional(),
       }),
-      async input => {
-        const path = resolveToolPath(input.file_path, cwd);
-        const content = await readFile(path, "utf8");
-        if (input.offset === undefined && input.limit === undefined) {
-          return { content };
-        }
-        const lines = content.split(/\r?\n/);
-        const start = input.offset ? input.offset - 1 : 0;
-        const end = input.limit ? start + input.limit : undefined;
-        return { content: lines.slice(start, end).join("\n") };
-      },
+      async (input, ctx) => readWindow(await inspect(input.file_path, ctx), input, policy.limits, ctx.signal),
       { isConcurrencySafe: () => true },
     ),
     tool(
@@ -2618,6 +2626,7 @@ export function createAgentWorkspaceTools(options: AgentWorkspaceToolsOptions = 
       }),
       async (input, context) => {
         const path = resolveAuthorizedPath(input.file_path, roots, context, "Write", "write");
+        await policy.checkWrite(path, context);
         await mkdir(dirname(path), { recursive: true });
         await writeFile(path, input.content, "utf8");
         return { content: `Wrote ${relative(cwd, path)}` };
@@ -2634,6 +2643,7 @@ export function createAgentWorkspaceTools(options: AgentWorkspaceToolsOptions = 
       }),
       async (input, context) => {
         const path = resolveAuthorizedPath(input.file_path, roots, context, "Edit", "write");
+        await policy.inspect(path, context);
         const content = await readFile(path, "utf8");
         if (!content.includes(input.old_string)) {
           throw new Error(`old_string was not found in ${input.file_path}`);
@@ -2646,84 +2656,33 @@ export function createAgentWorkspaceTools(options: AgentWorkspaceToolsOptions = 
       },
     ),
     tool(
-      "LS",
-      "List files and directories.",
-      z.object({
-        path: z.string().optional(),
-      }),
-      async input => {
-        const path = resolveToolPath(input.path ?? ".", cwd);
-        const entries = await readdir(path, { withFileTypes: true });
-        const output = entries
-          .map(entry => `${entry.name}${entry.isDirectory() ? "/" : ""}`)
-          .sort()
-          .join("\n");
-        return { content: output };
-      },
+      "LS", "List a bounded set of directory entries. Narrow the path when truncated.",
+      z.object({ path: z.string().optional() }),
+      async (input, ctx) => listWindow(await inspect(input.path ?? ".", ctx), policy, ctx),
       { isConcurrencySafe: () => true },
     ),
     tool(
-      "Glob",
-      "Find files matching a glob pattern.",
-      z.object({
-        pattern: z.string(),
-        path: z.string().optional(),
-      }),
-      async input => {
-        const base = resolveToolPath(input.path ?? ".", cwd);
-        const matcher = globToRegExp(input.pattern);
-        const files = await listFiles(base);
-        const output = files
-          .map(file => normalizeSlash(relative(base, file)))
-          .filter(file => matcher.test(file))
-          .sort()
-          .join("\n");
-        return { content: output };
-      },
+      "Glob", "Find files matching a glob. Set path explicitly to search saved outputs. Narrow the pattern when truncated.",
+      z.object({ pattern: z.string(), path: z.string().optional() }),
+      async (input, ctx) => listWindow(await inspect(input.path ?? ".", ctx), policy, ctx, globToRegExp(input.pattern)),
       { isConcurrencySafe: () => true },
     ),
     tool(
-      "Grep",
-      "Search file contents with a regular expression.",
-      z.object({
-        pattern: z.string(),
-        path: z.string().optional(),
-        include: z.string().optional(),
-      }),
-      async input => {
-        const base = resolveToolPath(input.path ?? ".", cwd);
-        const matcher = input.include ? globToRegExp(input.include) : null;
-        const regexp = new RegExp(input.pattern);
-        const files = await listFiles(base);
-        const lines: string[] = [];
-        for (const file of files) {
-          const rel = normalizeSlash(relative(base, file));
-          if (matcher && !matcher.test(rel)) continue;
-          const content = await readFile(file, "utf8").catch(() => "");
-          content.split(/\r?\n/).forEach((line, index) => {
-            if (regexp.test(line)) {
-              lines.push(`${rel}:${index + 1}:${line}`);
-            }
-          });
-        }
-        return { content: lines.join("\n") };
-      },
+      "Grep", "Search files by regular expression. Set path to a saved output file to search it. Use literal text for very long lines.",
+      z.object({ pattern: z.string(), path: z.string().optional(), include: z.string().optional() }),
+      async (input, ctx) => grepWindow(await inspect(input.path ?? ".", ctx), policy, ctx,
+        input.pattern, input.include ? globToRegExp(input.include) : undefined),
       { isConcurrencySafe: () => true },
     ),
     tool(
       "Bash",
-      "Run a shell command in the workspace.",
-      z.object({
-        command: z.string(),
-        timeout_ms: z.number().int().positive().optional(),
-      }),
+      "Run a shell command in the workspace. Large outputs are saved with a bounded preview. Use Read or Grep on the returned path instead of rerunning the command. Check for incomplete output.",
+      z.object({ command: z.string(), timeout_ms: z.number().int().positive().max(2147483647).optional() }),
       async (input, context) => {
         authorizeShellCommand(input.command, roots, context);
-        const output = await runShell(input.command, {
-          cwd,
-          timeoutMs: input.timeout_ms ?? options.bashTimeoutMs ?? 30_000,
-        });
-        return { content: output };
+        policy.checkOwner(input.command, context);
+        return runWorkspaceShell(policy, cwd, input.command, input.timeout_ms ?? options.bashTimeoutMs ?? 30_000,
+          context, path => { resolveAuthorizedPath(path, roots, context, "Bash", "write"); });
       },
     ),
   ];
@@ -2948,6 +2907,7 @@ class Agent<TContext = unknown> {
       source,
     };
 
+    const toolTrace = workspaceRunTrace(traceBase.session_id, runId);
     await emitTraceEvent(tracer, {
       ...traceBase,
       type: "run_start",
@@ -3362,13 +3322,18 @@ class Agent<TContext = unknown> {
             toolUseId: result.block.tool_use_id,
             input: block?.input,
             result: result.block,
+            ...(result.outputMetadata ? { outputMetadata: structuredClone(result.outputMetadata) } : {}),
             ...(result.error ? { error: result.error } : {}),
             context: options.context,
             source,
             signal: options.signal,
           });
           if (replacement) {
-            result = { ...result, block: replacement };
+            const metadata = result.outputMetadata;
+            result = { ...result, block: replacement, ...(metadata ? { outputMetadata: {
+              ...metadata, returnedBytes: Buffer.byteLength(typeof replacement.content === "string"
+                ? replacement.content : JSON.stringify(replacement.content)),
+            } } : {}) };
           }
         }
         await emitTraceEvent(tracer, {
@@ -3378,6 +3343,7 @@ class Agent<TContext = unknown> {
             tool_use_id: result.block.tool_use_id,
             content: result.block.content,
             is_error: result.block.is_error ?? false,
+            ...(result.outputMetadata ? { outputMetadata: result.outputMetadata } : {}),
             ...(result.error ? { error: result.error } : {}),
           },
         });
@@ -3391,7 +3357,7 @@ class Agent<TContext = unknown> {
           options.agentRuntime,
           options.permissions,
           options.context,
-          { sessionId: traceBase.session_id, runId },
+          toolTrace,
         ));
       };
       const cancelTool = async (block: ToolUseBlock): Promise<ToolExecutionOutcome> => {
@@ -3556,6 +3522,8 @@ class Agent<TContext = unknown> {
         toolResults.push(result.block);
       }
 
+      const outputMetadata = Object.fromEntries(executionResults.flatMap(result =>
+        result.outputMetadata ? [[result.block.tool_use_id, result.outputMetadata] as const] : []));
       const userMessage: ModelMessage = {
         role: "user",
         content: toolResults,
@@ -3571,6 +3539,7 @@ class Agent<TContext = unknown> {
         type: "user",
         message: userMessage,
         session_id: this.sessionId,
+        ...(Object.keys(outputMetadata).length ? { tool_output_metadata: outputMetadata } : {}),
         ...(includeToolUseResult
           ? { tool_use_result: toolResults.length === 1 ? toolResults[0]?.content : toolResults }
           : {}),
@@ -3904,6 +3873,7 @@ class Agent<TContext = unknown> {
           tool_use_id: block.id,
           content: output.content,
         },
+        ...(output.outputMetadata ? { outputMetadata: output.outputMetadata } : {}),
         ...(output.endTurn ? { endTurn: true } : {}),
         ...(output.structuredResult !== undefined ? { structuredResult: output.structuredResult } : {}),
       };
@@ -3917,6 +3887,13 @@ class Agent<TContext = unknown> {
             is_error: true,
           },
           error,
+        };
+      }
+      if (error instanceof WorkspaceCommandError) {
+        return {
+          block: { type: "tool_result", tool_use_id: block.id, content: error.message, is_error: true },
+          error: new ToolExecutionError(error.message, { cause: error }),
+          outputMetadata: error.outputMetadata,
         };
       }
       const wrapped = new ToolExecutionError(`Tool ${block.name} failed: ${errorMessage(error)}`, {
@@ -4734,7 +4711,7 @@ function sanitizeToolName(name: string): string {
 
 function sanitizeWorkspaceSegment(name: string): string {
   const sanitized = name.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/_+/g, "_");
-  return sanitized || "agent";
+  return sanitized && sanitized !== "." && sanitized !== ".." ? sanitized : "agent";
 }
 
 class AsyncMessageQueue<T> {
@@ -7052,29 +7029,6 @@ function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-async function listFiles(root: string): Promise<string[]> {
-  const rootStat = await stat(root);
-  if (!rootStat.isDirectory()) {
-    return [root];
-  }
-  const files: string[] = [];
-  const entries = await readdir(root, { withFileTypes: true });
-  for (const entry of entries) {
-    if (entry.name === "node_modules" || entry.name === ".git") continue;
-    const fullPath = join(root, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...(await listFiles(fullPath)));
-    } else if (entry.isFile()) {
-      files.push(fullPath);
-    }
-  }
-  return files;
-}
-
-function normalizeSlash(path: string): string {
-  return path.split(sep).join("/");
-}
-
 function globToRegExp(pattern: string): RegExp {
   let source = "";
   for (let i = 0; i < pattern.length; i++) {
@@ -7253,32 +7207,4 @@ function looksLikePath(value: string): boolean {
     value.startsWith("../") ||
     value.includes("/")
   );
-}
-
-function runShell(
-  command: string,
-  options: { cwd: string; timeoutMs: number },
-): Promise<string> {
-  const shell = process.platform === "win32" ? "cmd.exe" : "/bin/sh";
-  const args = process.platform === "win32" ? ["/d", "/s", "/c", command] : ["-c", command];
-  return new Promise((resolvePromise, reject) => {
-    execFile(
-      shell,
-      args,
-      {
-        cwd: options.cwd,
-        timeout: options.timeoutMs,
-        maxBuffer: 1024 * 1024,
-        env: process.env,
-      },
-      (error, stdout, stderr) => {
-        const output = [stdout, stderr].filter(Boolean).join("");
-        if (error) {
-          reject(new Error(output || error.message));
-          return;
-        }
-        resolvePromise(output);
-      },
-    );
-  });
 }

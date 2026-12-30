@@ -410,3 +410,9 @@ const tracer = createJsonlContextTracer({
   },
 });
 ```
+
+## Workspace tool results
+
+*Requires 0.36.0 or later.*
+
+`tool_result.data.outputMetadata` provides optional `ToolOutputMetadata`. Check `returnedBytes` for the preview size and `spill.complete` for file completeness.
