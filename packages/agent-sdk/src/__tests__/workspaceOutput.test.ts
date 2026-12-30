@@ -245,7 +245,7 @@ test("explicit byte windows and short previews do not split UTF-8", async () => 
   expect(r.content).toContain("甲");
   expect(r.content).toContain("丁");
   const page = await run("Read", { file_path: "data", byteLimit: 7 });
-  expect(page.outputMetadata?.nextByteOffset).toBe(6);
+  expect(page.outputMetadata).toMatchObject({ nextByteOffset: 6, truncated: false, hasMore: true });
   await expect(run("Read", { file_path: "data", byteOffset: 1 })).rejects.toThrow("UTF-8");
   await expect(run("Read", { file_path: "data", byteLimit: 1 })).rejects.toThrow("byteLimit");
 });
@@ -259,4 +259,27 @@ test("workspace policy enforces write roots and invalid options fail early", asy
   expect(await readdir(cwd)).toEqual([]);
   expect(() => tools(cwd, { maxInlineBytes: -1 })).toThrow();
   expect(() => tools(cwd, { maxSpillFiles: 2.5 })).toThrow();
+});
+
+test("Read distinguishes requested pages from SDK clipping", async () => {
+  const cwd = await workspace();
+  const maxInlineBytes = 256;
+  const run = tools(cwd, { maxInlineBytes, maxLineChars: 10 });
+  await writeFile(join(cwd, "lines"), "1234\n".repeat(100));
+  const read = async (range: { offset?: number; limit?: number; byteOffset?: number; byteLimit?: number }) =>
+    (await run("Read", { file_path: "lines", ...range })).outputMetadata!;
+
+  const normal = { truncated: false, hasMore: true, nextByteOffset: 10 };
+  expect(await read({ offset: 1, limit: 2 })).toMatchObject(normal);
+  expect(await read({ byteOffset: 0, byteLimit: 10 })).toMatchObject(normal);
+  expect(await read({ byteOffset: 490, byteLimit: 500 })).toMatchObject({ truncated: false, hasMore: false });
+  for (const range of [{}, { limit: 100 }, { byteLimit: maxInlineBytes + 100 }, { byteLimit: maxInlineBytes }]) {
+    const meta = await read(range);
+    expect(meta).toMatchObject({ truncated: true, hasMore: true });
+    expect(meta.nextByteOffset!).toBeLessThan(maxInlineBytes);
+    expect(meta.returnedBytes).toBeLessThanOrEqual(maxInlineBytes);
+  }
+
+  await writeFile(join(cwd, "lines"), "x".repeat(50));
+  expect(await read({ byteLimit: 20 })).toMatchObject({ truncated: true, hasMore: true, nextByteOffset: 10 });
 });

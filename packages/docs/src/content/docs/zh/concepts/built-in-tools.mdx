@@ -94,4 +94,6 @@ const tools = createAgentWorkspaceTools({
 - `Read` 支持从 1 开始按行传 `offset` 和 `limit`，或从 0 开始按 UTF-8 字节传 `byteOffset` 和 `byteLimit`。当 `hasMore` 为真时，下一次将 `byteOffset` 设为 `nextByteOffset`。Read 和 Grep 的 `maxLineChars` 默认每行 2000 个 Unicode 码点。Grep 在超长行中搜索字面文本，复杂正则跳过超长行时会提示。达到 `maxGrepMatches`（默认 100）或 LS、Glob 的 `maxListEntries`（默认 200）后，请缩小检索范围。
 - `onToolResult` 提供 `outputMetadata`，`ContextTracer` 的 `tool_result` 事件提供 `data.outputMetadata`，用户事件提供 `tool_output_metadata[tool_use_id]`。可比较已知的 `originalBytes` 和实际返回的 `returnedBytes`。`truncated` 表示预览是否截断，文件完整性另看 `spill.complete`。模型消息结构保持不变。
 
+*需要 0.36.1 及以上版本。* `Read` 正常按行或按字节分页时，`truncated` 为 `false`。文件还有内容时，`hasMore` 为 `true`。只有 SDK 的字节上限、单行上限或预留续读提示空间裁短了请求内容，`truncated` 才为 `true`。
+
 `spillDir` 必须是授权写入范围内的专用相对目录。SDK 检查会话路径并拒绝符号链接目录。任意 Shell 命令继承宿主权限，互不信任的会话需要独立的操作系统沙箱。

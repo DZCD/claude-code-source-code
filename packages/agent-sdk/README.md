@@ -1843,6 +1843,8 @@ const tools = createAgentWorkspaceTools({
 - `Read` accepts one-based `offset` and `limit` in lines, or zero-based `byteOffset` and `byteLimit` in UTF-8 bytes. Resume with `byteOffset` set to `nextByteOffset` while `hasMore` is true. `maxLineChars` defaults to 2000 Unicode code points for Read and Grep. Grep scans huge lines for literal text and reports skipped lines for complex regular expressions. Narrow the path or pattern after `maxGrepMatches` (100) or `maxListEntries` (200 for LS and Glob).
 - `onToolResult` exposes `outputMetadata`, `ContextTracer` exposes `tool_result` event `data.outputMetadata` and user events expose `tool_output_metadata[tool_use_id]`. Compare `originalBytes` (when known) with `returnedBytes`. `truncated` describes the preview independently of file completeness. Model blocks keep their existing schema.
 
+*Requires 0.36.1 or later.* `Read` sets `truncated` to `false` for normal line and byte pages, even when `hasMore` is `true`. It sets `truncated` to `true` only when the SDK clips requested text to fit the byte limit, line length limit or continuation notice.
+
 Use a dedicated relative `spillDir` inside an authorized write root. The SDK checks session paths and rejects symlinked output directories. Arbitrary shell commands run with host permissions. Use separate OS sandboxes for untrusted sessions, including when agents share a machine.
 
 ## Multi-turn Session

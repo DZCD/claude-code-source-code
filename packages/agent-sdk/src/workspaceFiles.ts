@@ -46,6 +46,8 @@ export async function readWindow(path: string, range: ReadRange, limits: Limits,
     if (n && (buffer[0]! & 0xc0) === 0x80) throw new Error("byteOffset must start on a UTF-8 character boundary");
     let bytes = prefix(buffer.subarray(0, n), limit);
     if (n && !bytes.length) throw new Error("byteLimit cannot fit the next UTF-8 character; use at least 4 bytes");
+    // UTF-8 alignment at a requested page boundary is normal pagination.
+    const pageBytes = bytes.length;
     let lines = 0, chars = 0;
     for (let i = 0; i < bytes.length; i++) {
       const byte = bytes[i]!;
@@ -67,7 +69,9 @@ export async function readWindow(path: string, range: ReadRange, limits: Limits,
     const notice = (length: number) => `\n[Read bytes ${start}..${start + length} of ${info.size}; nextByteOffset=${start + length}; hasMore=true]`;
     bytes = prefix(bytes, limits.maxInlineBytes - Buffer.byteLength(notice(bytes.length)));
     return output(fit(format(bytes) + notice(bytes.length), limits.maxInlineBytes), {
-      originalBytes: info.size, truncated: true, nextByteOffset: start + bytes.length, hasMore,
+      originalBytes: info.size,
+      truncated: (range.byteLimit ?? Infinity) > limits.maxInlineBytes || bytes.length < pageBytes,
+      nextByteOffset: start + bytes.length, hasMore,
     });
   } finally { await file.close(); }
 }

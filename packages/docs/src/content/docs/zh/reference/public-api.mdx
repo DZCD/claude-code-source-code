@@ -272,6 +272,7 @@ trace session，并显示为该 chain 的子节点。Agent 原来的 session ID 
 | `model_request.data.toolDefinitions`、`timeoutMs` 与 `user_message.data.steering` | 0.34.0 |
 | `contextInputTokens`、跨查询压缩、通用摘要、`QueryOptions.compact`、压缩追踪与保留策略 | 0.35.0 |
 | 工作区输出预算、自动落盘、按字节续读、结果元数据与按会话分目录。**不兼容变更**，请按游标或落盘路径续读，复用旧目录时设置 `workspace.cwd`。 | 0.36.0 |
+| 区分 Read 正常字节分页与 SDK 强制截断 | 0.36.1 |
 
 已安装版本可从 `node_modules/agent-lattice/package.json` 读取；包没有把它导出为可 import 的路径。
 
