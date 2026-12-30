@@ -7,6 +7,7 @@ description: Stable exports exposed by the SDK package.
 
 | Export | Description |
 | --- | --- |
+| `contextInputTokens(usage)` | Total input of one request, including cache reads and writes. |
 | `createAgent(options)` | Creates an in-memory `Agent` with a private workspace and default workspace tools. |
 | `createOpenAIResponsesClient(options?)` | Creates a Responses API model client for `AgentOptions.modelClient`; see [Provider Compatibility](/reference/provider-compatibility/#openai-responses-api) (requires 0.31.0). |
 | `createBareAgent(options)` | Creates an in-memory `Agent` without default tools, workspace instructions, or workspace directory creation. |
@@ -140,6 +141,7 @@ Queues nonempty text for an active query and returns a `SteeringReceipt` or
 
 | Option | Type | Description |
 | --- | --- | --- |
+| `compact` | `boolean` | With compaction enabled, attempt manual compaction before the first request. |
 | `stream` | `boolean` | Enables raw provider stream events. Defaults to `true`. |
 | `includeToolUseResult` | `boolean` | Includes the `tool_use_result` convenience view on `user` events. Defaults to `true`; the view duplicates `message.content`, so consumers persisting the event stream can set `false` to avoid storing every tool result twice (requires 0.30.0). |
 | `outputFormat` | `OutputFormat` | Requests structured output via `"json"` or JSON Schema output via `{ type: "json_schema", schema }`; the final text is returned unchanged. |
@@ -283,6 +285,7 @@ than relying on an error.
 | On the official DeepSeek Anthropic endpoint, the SDK maps agent and query `reasoningEffort` to `output_config.effort` when thinking is enabled | 0.33.0 |
 | `Agent.steer(text)`, `Team.steer(text)`, `TeamRunner.steer(text)` and `SteeringReceipt` | 0.34.0 |
 | `model_request.data.toolDefinitions`, `timeoutMs` and `user_message.data.steering` | 0.34.0 |
+| `contextInputTokens`, cross-query compaction, generic summary, `QueryOptions.compact`, compaction traces and retention options | 0.35.0 |
 
 Read the installed version from `node_modules/agent-lattice/package.json`; the
 package does not export it as an importable path.
@@ -334,7 +337,7 @@ package does not export it as an importable path.
 | `ToolOptions` | Optional `tool()` settings, including the input-aware `isConcurrencySafe` check and host-owned `metadata` (requires 0.22.0) passed through to `ToolDefinition.metadata`. |
 | `ToolConcurrencyMode` | Tool scheduling mode: `"safe"`, `"all"`, or `"sequential"`. |
 | `ToolConcurrencyOptions` | Agent tool scheduling mode and positive `maxConcurrency` limit. |
-| `AutoCompactOptions` | Compaction settings: `thresholdTokens` (100000), `keepRecentMessages` (6), `prompt`, `model`, `maxTokens`. |
+| `AutoCompactOptions` | Compaction settings: `thresholdTokens` (100000), `keepRecentMessages` (6), `prompt`, `model`, `maxTokens`.  Since 0.35.0: `contextWindowTokens`, `keepRecentTurns`, `targetTokens`. |
 | `SDKSystemCompactionMessage` | `system` message with `subtype: "compaction"`, emitted when history is summarized. Reports message counts and the summary's own usage. |
 | `AgentHooks` | Lifecycle callbacks accepted by `AgentOptions.hooks`: `onToolResult` and `onModelRequest`. A hook that throws propagates out of `query()`. |
 | `ToolResultHookContext` | `onToolResult` input: tool name, raw input, the result block, and the error when the call failed. |

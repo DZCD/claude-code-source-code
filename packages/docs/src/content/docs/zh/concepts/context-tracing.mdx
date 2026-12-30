@@ -10,6 +10,15 @@ JSONL，也可以把事件投影到 LangSmith 或 Langfuse。
 追踪是 append-only 的可观测性能力，不等于 resume。当前 `Agent` 的对话状态仍然
 只在实例生命周期内保存在内存中。
 
+## 压缩追踪
+
+*需要 0.35.0 及以上版本。*
+
+`compaction_start` 记录模型和触发原因（`threshold`、`manual` 或 `overflow`）。
+`compaction` 记录摘要、消息条数、耗时和摘要调用用量，`compaction_failed` 记录失败类别。
+摘要需要与对话正文同等保护。压缩成功时 SDK 的 system 事件也会给出 `reason` 和
+`duration_ms`，摘要用量已计入本次查询总量。
+
 ## 查看模型请求
 
 *需要 0.34.0 及以上版本。*

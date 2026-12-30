@@ -1129,12 +1129,51 @@ const agent = createAgent({
 });
 ```
 
-Compaction runs between turns, once a response reports more input tokens than
-`thresholdTokens` (default `100000`). Everything except the last
-`keepRecentMessages` messages (default `6`) is summarized, and the history is
-rebuilt as that summary followed by the retained messages. The summary is
-wrapped in an instruction telling the model that compaction just happened and to
-continue from it, so the next turn resumes the task instead of restarting it.
+*Requires 0.35.0 or later.*
+
+Before each request, including the first request of a follow-up query, the SDK
+checks the last assistant response's reported input against `thresholdTokens`
+(default 100000, inclusive). `contextInputTokens(usage)` adds uncached input,
+cache reads and cache writes. These categories must be disjoint. The Responses
+adapter subtracts cached tokens from its inclusive input count. This measures
+one request, not the session total, and excludes new messages since the response.
+Custom stores should preserve optional assistant `usage` to resume the check on
+a fresh agent. A store retaining only role and content loses this measurement.
+
+```ts
+const agent = createBareAgent({
+  model: "your-model",
+  autoCompact: {
+    contextWindowTokens: 1_000_000, thresholdTokens: 800_000,
+    keepRecentTurns: 4, keepRecentMessages: 10, targetTokens: 200_000,
+    maxTokens: 16_384,
+  },
+});
+await agent.prompt("Continue.", { compact: true });
+```
+
+`contextWindowTokens` describes the configured window for validation and
+tracing. It does not change the provider's limit. `compact: true` requests one
+manual attempt before the first model call when compaction is enabled.
+By default the SDK keeps six messages. `keepRecentTurns` prefers prior user turns
+plus the current input, falling back to the message count for short histories.
+`targetTokens` uses reported input growth to shorten the retained tail when
+needed. It must exceed the summary budget and stay below the threshold. It is a
+soft target, particularly with images, tools and dynamic prompts. Compare the
+next request's reported input to assess the actual reduction.
+
+The default prompt preserves objectives, decisions, evidence and remaining work
+across domains. Override `prompt` for specialized instructions. Empty, refused,
+truncated or failed summaries leave history intact. Strict store write failures
+propagate before the in-memory history changes.
+
+*Requires 0.35.0 or later.*
+
+`compaction_start` identifies the model and trigger (`threshold`, `manual`, or
+`overflow`). `compaction` records the summary, message counts, duration and
+summary-call usage. `compaction_failed` records the failure category. Treat the
+summary as sensitive transcript data. The successful SDK system event reports
+`reason` and `duration_ms`. Its usage is already included in the query total.
 
 Unlike the `onModelRequest` hook, which shapes a single request, this **rewrites
 the stored conversation** — that is what makes the saving persist, but the
@@ -1156,7 +1195,7 @@ for await (const message of agent.query("Refactor this module.")) {
 ```
 
 The trigger depends on reported usage, so a custom `ModelClient` that omits
-`usage` never compacts. Override the instruction with `prompt`, or read the
+`usage` cannot trigger threshold compaction. Override the instruction with `prompt`, or read the
 built-in one from `DEFAULT_COMPACTION_PROMPT`.
 
 The threshold is a forecast, so a single large tool result can still carry a

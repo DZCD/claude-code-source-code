@@ -11,6 +11,16 @@ or Langfuse.
 Tracing is append-only observability. It is not resume support: agents still keep
 conversation state in memory for the lifetime of the `Agent` instance.
 
+## Compaction traces
+
+*Requires 0.35.0 or later.*
+
+`compaction_start` identifies the model and trigger (`threshold`, `manual`, or
+`overflow`). `compaction` records the summary, message counts, duration and
+summary-call usage. `compaction_failed` records the failure category. Treat the
+summary as sensitive transcript data. The successful SDK system event reports
+`reason` and `duration_ms`. Its usage is already included in the query total.
+
 ## Inspecting the model request
 
 *Requires 0.34.0 or later.*

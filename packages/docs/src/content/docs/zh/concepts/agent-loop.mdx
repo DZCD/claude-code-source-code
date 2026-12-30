@@ -251,7 +251,35 @@ const agent = createAgent({
 });
 ```
 
-压缩发生在**两轮之间**——某次响应报告的输入 token 超过 `thresholdTokens`（默认 `100000`）之后。SDK 会把除最后 `keepRecentMessages` 条（默认 `6`）之外的全部消息做成摘要，然后用「摘要 + 保留的消息」重建历史。摘要外面包了一段说明，告诉模型压缩刚刚发生、请据此继续，因此下一轮是接着做任务，而不是从头开始。
+*需要 0.35.0 及以上版本。*
+
+每次请求前，包括用户追问的第一次请求，SDK 检查上一次助手响应报告的输入量。
+达到 `thresholdTokens`（默认 100000）就尝试压缩。`contextInputTokens(usage)`
+把未缓存输入、缓存读取和缓存写入相加。三个字段必须互不重叠，Responses 适配器已从总输入里扣除缓存。
+这个数字只反映上一次请求，不包含后续新增的消息，也不累计整段会话。
+自定义历史存储应保留助手消息的可选 `usage`，重建实例后才能继续做阈值判断。
+
+```ts
+const agent = createBareAgent({
+  model: "your-model",
+  autoCompact: {
+    contextWindowTokens: 1_000_000, thresholdTokens: 800_000,
+    keepRecentTurns: 4, keepRecentMessages: 10, targetTokens: 200_000,
+    maxTokens: 16_384,
+  },
+});
+await agent.prompt("继续。", { compact: true });
+```
+
+`contextWindowTokens` 用于校验阈值和追踪，不改变供应商的窗口限制。
+开启压缩后，调用方可以传 `compact: true`，在本次查询首次模型请求前主动尝试一次压缩。
+默认保留最近六条消息。设置 `keepRecentTurns` 后优先保留最近几轮用户对话和当前输入，
+轮数不足时按消息条数切分。`targetTokens` 依据历次输入量的增长调整保留范围，
+取值应大于摘要输出上限且小于触发阈值。图片、工具和动态提示词都会影响实际结果，
+请以下一次请求上报的输入量衡量压缩效果。
+
+默认提示词保留任务目标、决策、证据和待办。专用提示词通过 `prompt` 传入。
+摘要为空、被拒绝、截断或请求失败时保留原历史。严格存储写入失败时抛错，内存历史保持不变。
 
 与只影响单次请求的 `onModelRequest` hook 不同，**它会改写存储的对话历史**。这正是目的所在——节省必须跨轮次持续生效——但代价是被替换掉的轮次在 agent 里就没有了。
 
@@ -267,7 +295,7 @@ for await (const message of agent.query("重构这个模块。")) {
 }
 ```
 
-触发依赖上报的用量，因此使用自定义 `ModelClient` 且不提供 `usage` 时永远不会触发压缩。可以用 `prompt` 覆盖摘要指令，内置的那份可以从 `DEFAULT_COMPACTION_PROMPT` 读到。
+触发依赖上报的用量，因此使用自定义 `ModelClient` 且不提供 `usage` 时不会按阈值触发压缩。可以用 `prompt` 覆盖摘要指令，内置的那份可以从 `DEFAULT_COMPACTION_PROMPT` 读到。
 
 ### 已经溢出之后的兜底恢复
 
