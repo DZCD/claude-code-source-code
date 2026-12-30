@@ -165,6 +165,34 @@ await agent.prompt("快速回答。", { requestTimeoutMs: 15_000 });
 
 **两种限制都由 SDK 自己兜底，不外包给 model client。** `ModelRequest` 会带上 `signal` 和 `timeoutMs` 供客户端取消自己的工作，但 agent 循环同时也会和它赛跑：一个两者都不理会的 `ModelClient` 无法让循环无限挂起。赛跑失败意味着**放弃等待而不是取消**——不守规矩的客户端可能仍在后台跑，只是循环不再等它。
 
+## 运行中补充要求
+
+*需要 0.34.0 及以上版本。*
+
+用户在运行中补充要求时，宿主调用 `agent.steer(text)`。当前模型请求和本批工具先执行完。
+下一次请求前，SDK 按接收顺序把每条补充作为独立的用户消息写入会话历史和已配置的
+`HistoryStore`。请求钩子能看到更新后的消息。模型已经返回纯文本且仍有可用轮次时，
+同一次查询会继续执行。补充要求生效后，之前尚未结束运行的结构化提交需要重新提交。
+
+```ts
+const run = agent.prompt("对比两份报告。");
+// 运行中收到用户补充时调用
+const receipt = agent.steer("重点核查左侧。");
+const result = await run;
+if (!receipt || !(await receipt.committed)) {
+  // 根据运行结束原因决定是否提示用户重发。
+}
+```
+
+空闲或已中断时返回 `undefined`，空白文本会抛出 `TypeError`。
+`receipt.committed` 解析为 `true` 表示消息已按存储端口的错误策略进入会话历史，
+并不保证模型已经回答。中断、取消、达到轮次上限、工具结束运行、团队暂停或提前关闭事件流时，
+尚未写入的补充会返回 `false`，不会进入下一次查询。
+使用 `query()` 时必须继续消费事件流。在工具、钩子或暂停的事件循环里等待回执会阻塞后续处理。
+
+`Team.steer` 只投递给正在运行的主智能体，`TeamRunner.steer` 只投递给根智能体。
+自定义 `AgentLike` 可选实现此方法，调用方可以用 `agent.steer?.(text)` 检查支持情况。
+
 ## 中断 query
 
 *需要 0.16.0 及以上版本。*

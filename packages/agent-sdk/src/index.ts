@@ -102,7 +102,12 @@ export type ContentBlock =
 
 export type AgentLikeEvent = SDKMessage | TeamRunnerMessage;
 
+/** True once the user message enters history, false if the run ends before delivery. */
+export type SteeringReceipt = { readonly committed: Promise<boolean> };
+
 export type AgentLike<TContext = unknown> = {
+  /** Optional for third-party adapters. Only targets the active query. */
+  steer?(text: string): SteeringReceipt | undefined;
   query(prompt: string | ContentBlock[], options?: QueryOptions<TContext>): AsyncGenerator<AgentLikeEvent>;
   prompt(prompt: string | ContentBlock[], options?: QueryOptions<TContext>): Promise<SDKResultMessage>;
   /**
@@ -829,6 +834,7 @@ export type Team = {
   drain(options?: TeamDrainOptions): Promise<TeamDrainResult>;
   query(prompt: string | ContentBlock[], options?: QueryOptions): AsyncGenerator<TeamRunnerMessage>;
   prompt(prompt: string | ContentBlock[], options?: QueryOptions): Promise<SDKResultMessage>;
+  steer(text: string): SteeringReceipt | undefined;
   /** Interrupts the lead agent's in-flight model request; returns `true` when a query was interrupted, `false` when idle. */
   interrupt(): boolean;
 };
@@ -857,6 +863,7 @@ export type TeamRunner = {
   mailbox: TeamMailbox;
   query(prompt: string | ContentBlock[], options?: QueryOptions): AsyncGenerator<TeamRunnerMessage>;
   prompt(prompt: string | ContentBlock[], options?: QueryOptions): Promise<SDKResultMessage>;
+  steer(text: string): SteeringReceipt | undefined;
   /** Interrupts the root agent's in-flight model request; returns `true` when a query was interrupted, `false` when idle. */
   interrupt(): boolean;
 };
@@ -2498,6 +2505,7 @@ export function createTeam(options: TeamOptions): Team {
       source: { kind: "root", name, team: name, mailbox: "manager" },
       ...options.runner,
     }).prompt(prompt, queryOptions),
+    steer: text => options.lead.steer(text),
     interrupt: () => options.lead.interrupt(),
   };
 }
@@ -2524,6 +2532,7 @@ export function createTeamRunner(options: TeamRunnerOptions): TeamRunner {
   return {
     root,
     mailbox,
+    steer: text => root.steer?.(text),
     interrupt: () => root.interrupt(),
     async *query(prompt: string | ContentBlock[], queryOptions: QueryOptions = {}): AsyncGenerator<TeamRunnerMessage> {
       const queue = new AsyncMessageQueue<TeamRunnerMessage>();
@@ -2751,6 +2760,7 @@ class Agent<TContext = unknown> {
   private readonly messages: ModelMessage[] = [];
   private readonly sessionId = randomId();
   private readonly toolConcurrency: Required<ToolConcurrencyOptions>;
+  private steering?: Array<{ text: string; settle(committed: boolean): void }>;
   private running = false;
   private interruptController: AbortController | undefined;
   private historyLoaded: Promise<void> | undefined;
@@ -2813,16 +2823,34 @@ class Agent<TContext = unknown> {
       );
     }
     this.running = true;
+    this.steering = [];
     const interruptController = new AbortController();
     this.interruptController = interruptController;
     try {
       yield* this.runQuery(prompt, options, interruptController.signal);
     } finally {
+      this.closeSteering();
       this.running = false;
       if (this.interruptController === interruptController) {
         this.interruptController = undefined;
       }
     }
+  }
+
+  /**
+   * Queue user text for the next safe request boundary. Never start a second
+   * query or split an assistant tool batch. Keep consuming query() while waiting.
+   */
+  steer(text: string): SteeringReceipt | undefined {
+    if (typeof text !== "string" || !text.trim()) throw new TypeError("steer() requires non-empty text");
+    const queue = this.steering;
+    if (!queue || this.interruptController?.signal.aborted) return undefined;
+    return { committed: new Promise<boolean>(settle => queue.push({ text, settle })) };
+  }
+
+  private closeSteering(): void {
+    for (const item of this.steering ?? []) item.settle(false);
+    this.steering = undefined;
   }
 
   /**
@@ -2962,7 +2990,7 @@ class Agent<TContext = unknown> {
     let submittedOutput: { value: unknown } | undefined;
     let missingOutputRetryUsed = false;
     while (true) {
-      const recoveringOutput = missingOutputRetryUsed && !submittedOutput;
+      let recoveringOutput = missingOutputRetryUsed && !submittedOutput;
       const abortError = abortErrorIfNeeded(options.signal);
       if (abortError) {
         const result = this.resultMessage("error_abort", "", turns, abortError, totals);
@@ -3035,6 +3063,31 @@ class Agent<TContext = unknown> {
         }
       }
 
+      // Capture a finite FIFO batch after compaction. Later arrivals belong
+      // to the next boundary. Each entry is a real user turn, never tool output.
+      if (interruptSignal.aborted || options.signal?.aborted) continue;
+      const queue = this.steering;
+      const count = queue?.length ?? 0;
+      if (queue && count > 0) {
+        for (let i = 0; i < count; i++) {
+          if (interruptSignal.aborted || options.signal?.aborted) break;
+          const item = queue[0]!;
+          const message: ModelMessage = { role: "user", content: item.text };
+          await this.appendStoredHistory(message);
+          this.messages.push(message);
+          queue.shift();
+          item.settle(true);
+          await emitTraceEvent(tracer, {
+            ...traceBase, type: "user_message", data: { message, steering: true },
+          });
+        }
+        if (interruptSignal.aborted || options.signal?.aborted) continue;
+        // A previous submission cannot satisfy a revised request.
+        submittedOutput = undefined;
+        missingOutputRetryUsed = false;
+        recoveringOutput = false;
+      }
+
       turns++;
       let assistant: AssistantModelMessage;
       const streamEvents = new StreamEventQueue();
@@ -3077,6 +3130,8 @@ class Agent<TContext = unknown> {
           ...(systemPromptForTurn ? { systemPrompt: systemPromptForTurn } : {}),
           messages: modelMessages,
           tools: modelTools.map(tool => tool.name),
+          ...(tracer ? { toolDefinitions: structuredClone(modelTools) } : {}),
+          ...(requestTimeoutMs !== undefined ? { timeoutMs: requestTimeoutMs } : {}),
           ...(toolChoice ? { toolChoice, missingOutputRetry: true } : {}),
           permissions: traceRuntimePermissions(effectivePermissions),
           stream,
@@ -3216,6 +3271,9 @@ class Agent<TContext = unknown> {
 
       const toolUseBlocks = assistant.content.filter(isToolUseBlock);
       if (toolUseBlocks.length === 0) {
+        // Text already emitted remains visible. Pending input takes precedence
+        // over a normal text close, but never bypasses the turn budget.
+        if (this.steering?.length && turns < this.options.maxTurns && !recoveringOutput) continue;
         if ((this.options.outputSchema || retryMissingOutput) && !submittedOutput) {
           if (retryMissingOutput && !missingOutputRetryUsed &&
               (assistant.stopReason === undefined || assistant.stopReason === "end_turn")) {
@@ -3669,6 +3727,8 @@ class Agent<TContext = unknown> {
     totals?: QueryTotals,
     structuredResult?: unknown,
   ): SDKResultMessage {
+    // The generator may stay suspended at its terminal yield indefinitely.
+    this.closeSteering();
     return {
       type: "result",
       subtype,

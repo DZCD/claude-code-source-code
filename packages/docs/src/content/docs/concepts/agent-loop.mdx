@@ -203,6 +203,40 @@ Exceeding it produces `subtype: "error_timeout"` with a `TimeoutError`, distinct
 
 Both limits are enforced by the SDK itself rather than delegated. `ModelRequest` carries `signal` and `timeoutMs` so a client can cancel its own work, but the agent loop also races the call: a `ModelClient` that ignores both cannot stall the loop indefinitely. Losing that race abandons the call rather than cancelling it, so a non-cooperative client may keep working in the background while the loop moves on.
 
+## Steering an active query
+
+*Requires 0.34.0 or later.*
+
+Call `agent.steer(text)` from the host when a user adds a detail during a run.
+The current request and its tools finish first. Before the next request, the
+SDK appends each accepted message in arrival order as a separate user message
+through the configured history store. Hooks see the updated conversation.
+A plain text ending can continue in the same query when turns remain.
+A new instruction invalidates a previous nonterminal structured submission.
+
+```ts
+const run = agent.prompt("Compare the reports.");
+// In the host's user input handler while the run is active:
+const receipt = agent.steer("Focus on the left side.");
+const result = await run;
+if (!receipt || !(await receipt.committed)) {
+  // The host can offer to resend after checking how the run ended.
+}
+```
+
+Idle or interrupted agents return `undefined`. Blank text throws a `TypeError`.
+A receipt resolves to `true` when the message enters history under the store's
+normal error policy. This does not confirm a model response. An interrupt,
+abort, turn limit, terminal tool, team pause, or early stream closure can leave
+a message undelivered. Its receipt resolves to `false` and the message never
+moves to the next query. Keep consuming `query()` while waiting. Awaiting a
+receipt inside a tool, hook, or paused stream consumer blocks the loop that
+would resolve it.
+
+`Team.steer` targets the active lead and `TeamRunner.steer` targets the root.
+Custom `AgentLike` adapters can omit this method. Check `agent.steer?.(text)`
+when working with an adapter.
+
 ## Interrupting a query
 
 *Requires 0.16.0 or later.*

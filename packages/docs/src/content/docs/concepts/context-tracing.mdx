@@ -11,6 +11,20 @@ or Langfuse.
 Tracing is append-only observability. It is not resume support: agents still keep
 conversation state in memory for the lifetime of the `Agent` instance.
 
+## Inspecting the model request
+
+*Requires 0.34.0 or later.*
+
+Each loop request keeps the tool names in `model_request.data.tools` and adds
+`data.toolDefinitions` with each tool's `name`, `description`, and `input_schema`.
+During forced submission recovery this list contains only `submit_output`.
+The event captures the system prompt and messages after hooks, along with the
+effective request options including `timeoutMs` when set. This is the SDK input
+to the model client, before provider-specific conversion. Redact tool schemas
+as well as messages if they contain sensitive examples. A committed steering
+message emits `user_message` with `data.steering: true`. The SDK stream's
+`user` events still contain only tool results.
+
 ## JSONL tracer
 
 Use `createJsonlContextTracer()` when you want local trace files for debugging,

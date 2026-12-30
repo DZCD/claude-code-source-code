@@ -414,6 +414,20 @@ const result = await agent.prompt([
 console.log(result.result);
 ```
 
+## Inspecting the model request
+
+*Requires 0.34.0 or later.*
+
+Each loop request keeps the tool names in `model_request.data.tools` and adds
+`data.toolDefinitions` with each tool's `name`, `description`, and `input_schema`.
+During forced submission recovery this list contains only `submit_output`.
+The event captures the system prompt and messages after hooks, along with the
+effective request options including `timeoutMs` when set. This is the SDK input
+to the model client, before provider-specific conversion. Redact tool schemas
+as well as messages if they contain sensitive examples. A committed steering
+message emits `user_message` with `data.steering: true`. The SDK stream's
+`user` events still contain only tool results.
+
 ## JSONL Context Tracing
 
 Pass a `ContextTracer` to observe an agent run without changing the agent loop.
@@ -1903,6 +1917,40 @@ Both limits are enforced by the SDK rather than delegated. `ModelRequest` carrie
 `signal` and `timeoutMs` so a client can cancel its own work, but the agent loop
 also races the call, so a `ModelClient` that honours neither cannot stall the
 loop indefinitely. Losing that race abandons the call rather than cancelling it.
+
+## Steering an active query
+
+*Requires 0.34.0 or later.*
+
+Call `agent.steer(text)` from the host when a user adds a detail during a run.
+The current request and its tools finish first. Before the next request, the
+SDK appends each accepted message in arrival order as a separate user message
+through the configured history store. Hooks see the updated conversation.
+A plain text ending can continue in the same query when turns remain.
+A new instruction invalidates a previous nonterminal structured submission.
+
+```ts
+const run = agent.prompt("Compare the reports.");
+// In the host's user input handler while the run is active:
+const receipt = agent.steer("Focus on the left side.");
+const result = await run;
+if (!receipt || !(await receipt.committed)) {
+  // The host can offer to resend after checking how the run ended.
+}
+```
+
+Idle or interrupted agents return `undefined`. Blank text throws a `TypeError`.
+A receipt resolves to `true` when the message enters history under the store's
+normal error policy. This does not confirm a model response. An interrupt,
+abort, turn limit, terminal tool, team pause, or early stream closure can leave
+a message undelivered. Its receipt resolves to `false` and the message never
+moves to the next query. Keep consuming `query()` while waiting. Awaiting a
+receipt inside a tool, hook, or paused stream consumer blocks the loop that
+would resolve it.
+
+`Team.steer` targets the active lead and `TeamRunner.steer` targets the root.
+Custom `AgentLike` adapters can omit this method. Check `agent.steer?.(text)`
+when working with an adapter.
 
 ## Interrupting A Query
 

@@ -10,6 +10,18 @@ JSONL，也可以把事件投影到 LangSmith 或 Langfuse。
 追踪是 append-only 的可观测性能力，不等于 resume。当前 `Agent` 的对话状态仍然
 只在实例生命周期内保存在内存中。
 
+## 查看模型请求
+
+*需要 0.34.0 及以上版本。*
+
+每轮请求的 `model_request.data.tools` 保留工具名列表。`data.toolDefinitions` 新增每个工具的
+`name`、`description` 和 `input_schema`。强制补交时只包含 `submit_output`。
+事件记录经钩子处理后的系统提示词、消息和生效的请求选项，配置了超时也会记录 `timeoutMs`。
+这些字段反映 SDK 交给模型客户端的输入，供应商协议转换在此之后进行。
+如果工具参数示例包含敏感内容，请在保存追踪时一并脱敏。
+用户补充进入历史后，追踪事件 `user_message` 带有 `data.steering: true`。
+SDK 事件流的 `user` 仍只携带工具结果。
+
 ## JSONL tracer
 
 需要本地调试、审计日志或测试产物时，可以使用 `createJsonlContextTracer()`。
