@@ -288,6 +288,7 @@ than relying on an error.
 | `contextInputTokens`, cross-query compaction, generic summary, `QueryOptions.compact`, compaction traces and retention options | 0.35.0 |
 | Workspace output limits, spill files, byte ranges, result metadata and session directories. **Breaking** – follow cursors or spill paths and set `workspace.cwd` to reuse a trusted directory. | 0.36.0 |
 | Read distinguishes requested byte pages from SDK clipping | 0.36.1 |
+| Bounded spill accounting for direct workspace tool calls | 0.36.2 |
 
 Read the installed version from `node_modules/agent-lattice/package.json`; the
 package does not export it as an importable path.
@@ -306,7 +307,7 @@ package does not export it as an importable path.
 | `BareAgentOptions` | Construction options for `createBareAgent()`, equivalent to `AgentOptions` without `workspace`. |
 | `WorkspaceOutputOptions` | Per-call limits, preview sizes and per-query file quotas (0.36.0) |
 | `ToolOutputMetadata` | Host-only byte counts, truncation, cursor, exit and spill status (0.36.0) |
-| `SpillInfo` | Optional path, storedBytes, complete and incompleteReason (0.36.0) |
+| `SpillInfo` | Optional path, storedBytes, complete and incompleteReason (0.36.0) Direct calls report `budget_capacity` when all entries are busy (0.36.2). |
 | `AgentWorkspaceOptions` | String path or workspace configuration object accepted by `AgentOptions.workspace` to override the default workspace. See `ToolOutputMetadata` and `WorkspaceOutputOptions` (0.36.0). |
 | `AgentWorkspaceToolsOptions` | `cwd`, write-root, and shell timeout options accepted by `createBuiltinTools()` and `createAgentWorkspaceTools()`. See `ToolOutputMetadata` and `WorkspaceOutputOptions` (0.36.0). |
 | `QueryOptions` | Per-query options for streaming, cancellation, runtime, and tracing. |

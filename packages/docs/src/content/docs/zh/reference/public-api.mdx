@@ -273,6 +273,7 @@ trace session，并显示为该 chain 的子节点。Agent 原来的 session ID 
 | `contextInputTokens`、跨查询压缩、通用摘要、`QueryOptions.compact`、压缩追踪与保留策略 | 0.35.0 |
 | 工作区输出预算、自动落盘、按字节续读、结果元数据与按会话分目录。**不兼容变更**，请按游标或落盘路径续读，复用旧目录时设置 `workspace.cwd`。 | 0.36.0 |
 | 区分 Read 正常字节分页与 SDK 强制截断 | 0.36.1 |
+| 限制直接调用工作区工具时保留的运行配额记录数 | 0.36.2 |
 
 已安装版本可从 `node_modules/agent-lattice/package.json` 读取；包没有把它导出为可 import 的路径。
 
@@ -290,7 +291,7 @@ trace session，并显示为该 chain 的子节点。Agent 原来的 session ID 
 | `BareAgentOptions` | `createBareAgent()` 的构造参数，相当于去掉 `workspace` 的 `AgentOptions`。 |
 | `WorkspaceOutputOptions` | 单次输出、预览和每次查询的落盘配额 (0.36.0) |
 | `ToolOutputMetadata` | 供宿主读取的字节数、截断、游标、退出与落盘状态 (0.36.0) |
-| `SpillInfo` | 可选路径、已保存字节数、完整性和未完整保存的原因 (0.36.0) |
+| `SpillInfo` | 可选路径、已保存字节数、完整性和未完整保存的原因 (0.36.0) 手动调用的配额记录已满且都在使用时，返回 `budget_capacity`（0.36.2）。 |
 | `AgentWorkspaceOptions` | `AgentOptions.workspace` 接收的字符串路径或 workspace 配置对象，用于覆盖默认 workspace。 工作区输出限制或元数据见 `ToolOutputMetadata` 与 `WorkspaceOutputOptions`（0.36.0）。 |
 | `AgentWorkspaceToolsOptions` | `createBuiltinTools()` 和 `createAgentWorkspaceTools()` 接收的 `cwd`、写入根目录和 Shell 超时配置。 工作区输出限制或元数据见 `ToolOutputMetadata` 与 `WorkspaceOutputOptions`（0.36.0）。 |
 | `QueryOptions` | 每次 query 的 streaming、取消、runtime 和 tracing 配置。 |

@@ -96,4 +96,6 @@ const tools = createAgentWorkspaceTools({
 
 *需要 0.36.1 及以上版本。* `Read` 正常按行或按字节分页时，`truncated` 为 `false`。文件还有内容时，`hasMore` 为 `true`。只有 SDK 的字节上限、单行上限或预留续读提示空间裁短了请求内容，`truncated` 才为 `true`。
 
+*需要 0.36.2 及以上版本。* 直接复用工作区工具时，每个工具实例组最多保留 1,024 组会话与运行的落盘计数。达到上限时，工具淘汰最久未使用且没有写入任务的记录。再次使用被淘汰的运行 ID 时，配额重新计数。若所有记录都在使用，新运行仍返回预览，但不保存文件，`spill.incompleteReason` 为 `budget_capacity`。`createAgent()` 仍按每次查询独立计数。
+
 `spillDir` 必须是授权写入范围内的专用相对目录。SDK 检查会话路径并拒绝符号链接目录。任意 Shell 命令继承宿主权限，互不信任的会话需要独立的操作系统沙箱。

@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createOutputPolicy, workspaceRunTrace } from "../workspaceOutput.js";
 import { z } from "zod/v4";
 import {
   createAgent, createAgentWorkspaceTools, tool,
@@ -282,4 +283,59 @@ test("Read distinguishes requested pages from SDK clipping", async () => {
 
   await writeFile(join(cwd, "lines"), "x".repeat(50));
   expect(await read({ byteLimit: 20 })).toMatchObject({ truncated: true, hasMore: true, nextByteOffset: 10 });
+});
+
+function directContext(runId: string): ToolExecutionContext {
+  return { toolUseId: "spill", trace: { sessionId: "manual", runId } };
+}
+
+test("direct workspace tools share file counts within each run and isolate distinct run IDs", async () => {
+  const run = tools(await workspace(), { maxInlineBytes: 256, maxSpillFiles: 1 });
+  const spill = async (id: string) =>
+    (await run("Bash", { command: "head -c 512 /dev/zero" }, directContext(id))).outputMetadata!.spill!;
+  for (const id of ["a", "b", "c"]) expect((await spill(id)).complete).toBe(true);
+  for (const id of ["b", "a", "c"]) expect((await spill(id)).incompleteReason).toBe("file_count_limit");
+});
+
+test("manual budgets evict the least recently used idle run after 1024 entries", async () => {
+  const policy = createOutputPolicy(await workspace(), { maxSpillFiles: 1 });
+  const writer = (id: string) => policy.writer(directContext(id), () => {});
+  const spill = async (id: string) => {
+    const w = writer(id);
+    await w.start();
+    return w.finish();
+  };
+  expect((await spill("hot")).complete).toBe(true);
+  expect((await spill("cold")).complete).toBe(true);
+  // Exercise the same acquisition path without spawning a thousand processes.
+  for (let i = 0; i < 1022; i++) await writer(String(i)).finish();
+  expect((await spill("hot")).incompleteReason).toBe("file_count_limit");
+  await writer("new").finish();
+  expect((await spill("hot")).incompleteReason).toBe("file_count_limit");
+  expect((await spill("cold")).complete).toBe(true);
+});
+
+test("manual budgets pin concurrent writers, refuse overflow, then release capacity", async () => {
+  const policy = createOutputPolicy(await workspace(), { maxSpillFiles: 1 });
+  const writer = (id: string) => policy.writer(directContext(id), () => {});
+  const first = writer("shared");
+  await first.start();
+  const second = writer("shared");
+  await first.finish();
+  const busy = Array.from({ length: 1023 }, (_, i) => writer(String(i)));
+  const overflow = writer("new");
+  await overflow.start();
+  expect(await overflow.finish()).toEqual({ storedBytes: 0, complete: false, incompleteReason: "budget_capacity" });
+  const managed = policy.writer({ toolUseId: "managed", trace: workspaceRunTrace("manual", "new") }, () => {});
+  await managed.start();
+  expect((await managed.finish()).complete).toBe(true);
+  await busy[0]!.finish("cancelled");
+  const retry = writer("new");
+  await retry.start();
+  expect((await retry.finish()).complete).toBe(true);
+  const same = writer("shared");
+  await same.start();
+  expect((await same.finish()).incompleteReason).toBe("file_count_limit");
+  await second.finish();
+  await Promise.all(busy.slice(1).map(w => w.finish()));
 });

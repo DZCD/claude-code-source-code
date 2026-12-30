@@ -20,7 +20,7 @@ export type SpillInfo = {
   path?: string;
   storedBytes: number;
   complete: boolean;
-  incompleteReason?: "file_size_limit" | "total_size_limit" | "file_count_limit" | "write_failed" | "cancelled" | "timeout";
+  incompleteReason?: "file_size_limit" | "total_size_limit" | "file_count_limit" | "budget_capacity" | "write_failed" | "cancelled" | "timeout";
 };
 
 export type ToolOutputMetadata = {
@@ -47,6 +47,8 @@ const defaults: Required<WorkspaceOutputOptions> = {
 
 export type Limits = typeof defaults;
 type Budget = { files: number; bytes: number };
+const maxManualBudgets = 1024;
+type ManualBudget = Budget & { writers: number };
 type Trace = NonNullable<ToolExecutionContext["trace"]>;
 
 // All tool calls in a query share this object. The budget dies with the query.
@@ -108,7 +110,30 @@ export function createOutputPolicy(cwd: string, options: WorkspaceOutputOptions 
   }
   let canonicalRoot: string | undefined;
   const direct = randomUUID();
-  const manualBudgets = new Map<string, Budget>();
+  const manualBudgets = new Map<string, ManualBudget>();
+
+  // Direct handlers have no run-end event. Keep the most recently used
+  // counters and pin them until every concurrent writer has closed.
+  function acquireManualBudget(key: string) {
+    let budget = manualBudgets.get(key);
+    if (budget) {
+      manualBudgets.delete(key);
+    } else {
+      if (manualBudgets.size >= maxManualBudgets) {
+        for (const [candidate, entry] of manualBudgets) {
+          if (entry.writers) continue;
+          manualBudgets.delete(candidate);
+          break;
+        }
+        if (manualBudgets.size >= maxManualBudgets) return undefined;
+      }
+      budget = { files: 0, bytes: 0, writers: 0 };
+    }
+    budget.writers++;
+    manualBudgets.set(key, budget);
+    return budget;
+  }
+
   const owner = (ctx: ToolExecutionContext) => "al-session-" + fingerprint(ctx.trace?.sessionId ?? direct);
   const checkOwner = (path: string, ctx: ToolExecutionContext) => {
     if (path.match(/al-session-[a-f0-9]{24}/gi)?.some(part => part !== owner(ctx))) {
@@ -144,11 +169,12 @@ export function createOutputPolicy(cwd: string, options: WorkspaceOutputOptions 
     const session = owner(ctx);
     const key = session + "/" + run;
     const managed = ctx.trace && runs.get(ctx.trace);
-    const budget = managed ?? manualBudgets.get(key) ?? { files: 0, bytes: 0 };
-    if (!managed) manualBudgets.set(key, budget);
+    let manual = managed ? undefined : acquireManualBudget(key);
+    const budget = managed ?? manual;
     const info: SpillInfo = { storedBytes: 0, complete: false };
     let file: FileHandle | undefined;
     async function start() {
+      if (!budget) { info.incompleteReason = "budget_capacity"; return; }
       if (budget.files >= limits.maxSpillFiles) { info.incompleteReason = "file_count_limit"; return; }
       if (budget.bytes >= limits.maxTotalSpillBytes) { info.incompleteReason = "total_size_limit"; return; }
       if (!limits.maxSpillFileBytes) { info.incompleteReason = "file_size_limit"; return; }
@@ -177,7 +203,7 @@ export function createOutputPolicy(cwd: string, options: WorkspaceOutputOptions 
       }
     }
     async function write(chunk: Buffer) {
-      if (!file || info.incompleteReason) return;
+      if (!budget || !file || info.incompleteReason) return;
       const left = limits.maxSpillFileBytes - info.storedBytes;
       const available = limits.maxTotalSpillBytes - budget.bytes;
       const size = Math.min(chunk.length, left, available);
@@ -198,6 +224,10 @@ export function createOutputPolicy(cwd: string, options: WorkspaceOutputOptions 
     }
     async function finish(reason?: SpillInfo["incompleteReason"]) {
       try { await file?.close(); } catch { info.incompleteReason = "write_failed"; }
+      if (manual) {
+        manual.writers--;
+        manual = undefined;
+      }
       if (reason && !info.incompleteReason) info.incompleteReason = reason;
       info.complete = Boolean(info.path && !info.incompleteReason);
       return info;

@@ -1845,6 +1845,8 @@ const tools = createAgentWorkspaceTools({
 
 *Requires 0.36.1 or later.* `Read` sets `truncated` to `false` for normal line and byte pages, even when `hasMore` is `true`. It sets `truncated` to `true` only when the SDK clips requested text to fit the byte limit, line length limit or continuation notice.
 
+*Requires 0.36.2 or later.* Direct calls retain spill counters for up to 1,024 session and run pairs per tool set. At capacity, the least recently used entry without active writers is evicted. Reusing an evicted run ID starts a fresh budget. If every entry is busy, a new run still receives a preview without a file and `spill.incompleteReason` is `budget_capacity`. `createAgent()` continues to track each query separately.
+
 Use a dedicated relative `spillDir` inside an authorized write root. The SDK checks session paths and rejects symlinked output directories. Arbitrary shell commands run with host permissions. Use separate OS sandboxes for untrusted sessions, including when agents share a machine.
 
 ## Multi-turn Session
