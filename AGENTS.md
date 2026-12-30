@@ -41,6 +41,8 @@
 - 收到「加个功能」「修个 bug」类的请求，**动手写代码之前**先 `git checkout -b <分支名>`，不要先改了再想起来建分支。
 - 分支名反映这次改的是什么（如 `feat/case-classification`、`fix/mask-region`）。
 - **分支内每完成一个相对完整的版本就提交一次**，不要攒到最后一次性提交。一层能独立跑通、测试齐了，就是一个可提交的版本（例如「OCR 端口 + 适配器 + 缓存 + 测试」是一个版本，之后的「智能体」是下一个）。阶段性提交是默认动作，不用每次问。
-- **合并回主干、push 到远端仍然要先问。**
+- **本地合并**：完成任务并通过校验后，主动将开发分支合入本地 `main`，无需再次确认。
+- **npm 发布**：涉及 npm 包的变更合入本地 `main` 后，告知包名和版本号，再询问用户是否发布。只有用户明确授权该版本后才执行 `npm publish`。用户已提前授权该版本时，无需重复询问。
+- **远端推送**：执行 `git push` 前仍需用户明确授权。本地合并和 npm 发布的授权均不包含远端推送。
 - 提交前跑校验：imdt-claw 是 `pnpm typecheck` + `pnpm test`，涉及外部服务时加 `pnpm smoke`。GitLab CI 在 push 时跑同一组校验（`imdt-claw/.gitlab-ci.yml`，与 imdt-backend 同一套约定：zhdev 基础镜像 + TCR 镜像仓库）；main 分支自动构建两个镜像推 TCR——服务 `zhdev/imdt-claw` 和文档站 `zhdev/imdt-claw-docs`（Mintlify 站点 `docs/`：CI 的 `docs-export` job 用 `mint export` 生成静态站点走 artifact，npm cache 交 GitLab cache 只慢第一次——CI 出口逐 tarball 15s+，不能装进 docker build；`docker/Dockerfile.docs` 只是 COPY site 的运行时镜像，stack 里 `imdt-claw-docs` 服务暴露 3001，网关按独立子域名转发：测试 `imdt-claw-docs-test.zhonghuimedical.com` / 生产 `imdt-claw-docs.zhonghuimedical.com`，export 资源是绝对路径、挂子路径会 404），deploy 手动触发——ansible + docker stack 滚动更新（`ansible.yaml` + `docker/docker-compose.yml.j2`），应用环境变量用 `C_` 前缀的 CI 变量注入。
 - 一次性的探针脚本（probe_*）不进仓库，验证价值该沉淀成 smoke 测试。
